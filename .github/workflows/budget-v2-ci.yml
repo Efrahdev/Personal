@@ -36,7 +36,10 @@ jobs:
       - name: Build deployable Apps Script staging bundle
         run: npm run bundle:apps-script
         working-directory: v2
-      - name: Verify generated Apps Script package\n        run: npm run verify:apps-script\n        working-directory: v2\n      - name: Upload Apps Script staging package
+      - name: Verify generated Apps Script package
+        run: npm run verify:apps-script
+        working-directory: v2
+      - name: Upload Apps Script staging package
         uses: actions/upload-artifact@v4
         with:
           name: budget-v2-apps-script-staging
