@@ -1,0 +1,19 @@
+{
+  "name": "Budget V2 — Financial Workspace",
+  "short_name": "Budget V2",
+  "description": "Offline-first household financial tracking.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f7",
+  "theme_color": "#f4f6f7",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

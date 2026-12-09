@@ -1,18 +1,73 @@
-# Budget V2 — Phase 1 foundation (increment 1)
+# Budget V2 — isolated financial workspace
 
-This directory is deliberately isolated from the deployed V1 app. There is no runtime entry point, network adapter, deployment, Google credential or access to live data. All code outside this directory is legacy unless explicitly documented. Domain code must not import the UI, storage or platform APIs. Application ports may depend on domain contracts; platform adapters will implement ports later. The browser and Apps Script must eventually share the same deterministic domain engine.
+**Status: staging implementation. Not a production replacement.** V1 remains the live authority. The V2 branch, Apps Script project, synthetic workbook, browser database namespace and web-app endpoint are separate. No production workbook, personal financial rows or V1 deployment have been changed.
 
-## Build and tests
+## Locked architecture
 
-From this directory use Node 22 and TypeScript 5.8.3. Install the pinned dev dependency with npm install; npm test compiles and runs the built-in Node test runner. Initial compilation and 5 test cases passed locally using preinstalled Node 22.16.0 and tsc 5.8.3. No dependency installation or Vite bundling has been verified yet. The legacy baseline remains in ../tests.
+- Zero recurring infrastructure cost. Google Sheets remains the authoritative financial store; Apps Script is the server adapter; IndexedDB provides offline persistence; GitHub Actions provides build/test automation.
+- Offline-first modular monolith. Shared pure TypeScript financial rules are used by the Apps Script runtime and browser.
+- Facts, configuration, derived reports and device state are separate. The journal is append-only and versioned; a user event produces balanced debit/credit postings. Corrections create revisions; deletes create tombstones.
+- All monetary values are integer paise. Reports use explicit effective dates and revision cutoffs.
+- The household budget cycle starts on the 25th. Remaining budget is calculated per category; overspending in one category does not reduce another. Unplanned/discretionary spending remains expenditure but does not consume other allocations.
+- The owner-defined wealth measure is preserved: available liquid = liquid assets − liabilities − remaining budget; owner net worth = available liquid + non-liquid assets. Conventional net worth is shown separately.
+- Financials are P0. Notes and Contacts follow later. Reader remains deferred/unchanged. V1 remains available for recovery until an explicit cutover decision.
 
 ## Implemented
 
-- Strict TypeScript compilation, integer paise parsing and checked addition, strict Gregorian dates and explicit effective-date filtering helper.
-- Initial discriminated financial event and journal revision types.
-- Application ports for commits, revision reads and durable outbox acknowledgement. These are interface contracts, not working storage or authentication. Runtime validation, account-kind rules, balanced posting, revision ordering, idempotency, authorisation, sync and recovery still need implementation.
-- INR parsing is deliberately strict; the UI's existing calculator and human-friendly entry normalisation are separate future adapters. No UI is changed.
+- Strict TypeScript financial domain: integer paise, Gregorian dates, validated accounts/events, balanced postings, revisions, refunds, transfers, card payments and reconciliation.
+- Reporting: income, expenditure, savings, category budgets, wealth definitions and as-of calculations.
+- Versioned configuration: budget snapshots, wealth policies, statement windows, balance observations, reminder state and durable reminder intents.
+- Durable Sheets adapter: one script-lock critical section, single Sheets batch, idempotent operation receipts and an unresolved-write fence.
+- V2-only Apps Script runtime source: owner email-code sign-in, authenticated journal/configuration API, consistent two-stream snapshot and deterministic synthetic acceptance harness.
+- Browser replica: IndexedDB journal and configuration outboxes, independent cursors, atomic snapshot application and a report cut published only when both streams match the same server basis.
+- Financial web-app preview: Overview, Transactions, Cards, Wealth and Setup; add/edit/delete journal entries; budget category editor; responsive PWA shell. It is explicitly labelled synthetic staging and does not contain V1 data.
 
-## Gates
+## Verification
 
-Owner confirms private backups of the financial and contacts workbooks and notes folder were made (9 December 2026); contents, completeness, Vault, pending operations, deployment versions and restore have not been independently verified. No production cutover or real-data migration is authorised. No production credentials or private backups may be committed. Keep staging disconnected until independently configured with isolated resources.
+The isolated CI pipeline has passed:
+- 69 Node tests across domain, reporting, durable persistence, configuration, API and snapshot contracts.
+- 9 real Chromium tests covering journal and two-stream IndexedDB behaviour, offline persistence, acknowledgements, atomic rollback, concurrent tabs, tombstones and consistent cuts.
+- Strict server/browser TypeScript compilation.
+- Apps Script V8 bundle generation and manifest/entry-point verification.
+
+The financial UI preview is now built and verified by CI as a separate artifact. The current UI build is not yet published or connected to a live Apps Script endpoint.
+
+CI tests use synthetic fixtures and service doubles. They do not prove that the live Apps Script runtime has been installed, that the staging workbook accepts writes, or that migration parity has passed.
+
+## Build from this directory
+
+Use Node 22.
+
+```powershell
+npm install --no-package-lock --ignore-scripts
+npm test
+npm run test:browser
+npm run bundle:apps-script
+npm run verify:apps-script
+npm run build:site
+npm run verify:site
+```
+
+GitHub Actions publishes two temporary build artifacts: `budget-v2-apps-script-staging` and `budget-v2-financial-app-preview`. They are build outputs, not deployments.
+
+## Staging environment
+
+A separate Drive folder and native synthetic-only workbook exist. See:
+- `docs/STAGING-ENVIRONMENT.md`
+- `apps-script/README.md`
+- `docs/FINANCIAL-UI.md`
+- `docs/FINANCIAL-E2E-DEPLOYMENT-GATE.md`
+
+The Apps Script package still needs to be installed manually in a new script project bound to the synthetic workbook. Then run `setupBudgetV2Staging`, `getStagingStatus` and `runStagingAcceptance`. Only after that can the browser preview be connected to the deployed staging URL.
+
+## Explicitly outstanding
+
+- Live Apps Script installation/deployment and real Google Sheets adapter acceptance.
+- Browser-to-Apps-Script-to-Sheets vertical slice against the staging workbook.
+- Account catalogue management and V1 account/category migration.
+- UI for opening-balance capture, reconciliation and card statement-rule setup.
+- Reminder dispatch integration; no real reminders are sent by the acceptance harness.
+- Read-only V1 migration analyser, parity reconciliation, restore rehearsal and performance soak.
+- Notes/Contacts integration. Reader is deferred.
+
+Do not import real financial data, replace the V1 endpoint, enable recurring triggers or cut over without explicit owner approval. A green CI run is not a production-readiness claim.

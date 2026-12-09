@@ -1,77 +1,80 @@
 # Budget V2 financial end-to-end deployment gate
 
-Status at architecture/v2 commit 439519b: NOT DEPLOYABLE. This is a deliberate hold, not a production incident. V1 and the recovery branch remain the authority until the owner explicitly approves cutover.
+**Current status (9 December 2026): Gate A passed. Gates B–F are not yet passed. V2 is not deployable as a production replacement.** V1 remains the live authority and recovery path.
 
-## What exists today
+## Current implementation
 
 - Pure TypeScript financial domain and reporting engines.
-- Append-only journal, simulated Google Sheets batch adapter, persistent operation receipts and an uncertain-write fence.
-- Versioned financial configuration, atomic balance observation/reconciliation and persisted reminder preferences/intents.
-- Browser IndexedDB outbox and journal pull implementation.
-- Synthetic fixtures for the Sheets adapter and browser storage.
+- Append-only journal, durable Google Sheets adapter, idempotent receipts and unresolved-write fence.
+- Versioned configuration, balance observation/reconciliation, statement windows and reminder intents.
+- V2-only Apps Script API source and reproducible V8 bundle.
+- Browser IndexedDB replica for both journal and configuration streams. Reports are exposed only at a two-stream consistent cut.
+- Mobile-responsive financial UI preview wired to the domain/reporting engines. It is staging-only and labelled synthetic.
+- Separate Drive staging folder and synthetic-only seven-tab workbook.
 
-The previously reported 61 Node tests exercise domain logic and simulated Apps Script/Sheets services. The browser IndexedDB tests are separate from npm test and require Chromium/Playwright. Neither suite deploys or calls a real Apps Script project or Google spreadsheet.
+## Gate A — build and browser verification: PASS
 
-## Deployment blockers verified by source inspection
+The latest successful financial CI run at the time of this record passed:
+- 69/69 Node tests.
+- 9/9 real Chromium IndexedDB tests.
+- Strict server and browser TypeScript compilation.
+- Apps Script bundle generation and manifest/entry-point verification.
+- Dual-stream browser snapshot tests, including atomic rollback, consistent cuts, stale cursor rejection and account-catalogue drift rejection.
 
-1. v2/README.md explicitly says there is no runtime entry point, network adapter, deployment or live-data access.
-2. v2/package.json only compiles TypeScript and runs Node tests. There was no CI workflow at the inspected head.
-3. apps-script-host.ts is an injected ScriptServices adapter. There is no V2 doPost entry point, trusted identity provider, web API protocol, Apps Script manifest, bootstrap function or deployable bundle.
-4. The root apps-script/Code.gs doPost remains the V1 endpoint. It does not route requests to V2.
-5. browser/local-sync.ts persists and pulls journal revisions only. It has no configuration cursor, configuration outbox or consistent two-stream snapshot.
-6. There is no V2 financial UI wired to the domain engines and no V1-to-V2 migration/restore implementation.
-7. Real spreadsheet IDs, tab IDs, spreadsheet time zone, Apps Script scopes, owner identity and deployment version have not been verified.
+These are automated tests with synthetic fixtures and service doubles. They are not live Google Sheets or Apps Script acceptance.
 
-## Adapter correctness fix
+## Gate B — live Apps Script staging runtime: PENDING
 
-The Google Sheets API spreadsheets.get request must set includeGridData=true when requesting sheets.data.rowData. The adapter previously requested rowData in the field mask without enabling grid data. This commit sets the flag and makes the synthetic Apps Script service reject a read request that omits it. This catches a real deployment failure that the earlier fixture did not model.
+Implemented in source:
+- V2-only doGet/doPost protocol; no changes to V1 Code.gs or deployment.
+- Owner email-code sign-in; API never accepts actor, workbook, sheet or environment identifiers from the client.
+- Real Apps Script LockService, PropertiesService, Sheets Advanced Service and Utilities adapter.
+- Single-batch journal/configuration writes, durable receipts and an unresolved-write fence.
+- Synthetic-only bootstrap checks, hashed rejection of known production/backup workbook IDs, exact seven-tab/schema/timezone validation.
+- Deterministic acceptance harness. It writes only synthetic data and sends no reminders.
+- CI artifact `budget-v2-apps-script-staging`.
 
-## Staged acceptance plan
+Still required: install the generated Code.gs and manifest into a new Apps Script project bound to the separate synthetic workbook; add Sheets API v4; run `setupBudgetV2Staging`, `getStagingStatus` and `runStagingAcceptance`; verify all assertions against real Sheets.
 
-### Gate A — reproducible build and browser CI
-- Strict server and browser TypeScript builds.
-- All Node tests, including journal, reports, cards, configuration, reconciliation, reminders and failure recovery.
-- Real Chromium IndexedDB tests: offline outbox, restart, duplicate operation, ack-before-pull, pull-before-ack, concurrent tabs, rollback and tombstones.
-- Preserve CI output and fail the workflow on any failed test.
+## Gate C — browser/server vertical slice: PARTIALLY IMPLEMENTED
 
-### Gate B — deployable Apps Script package
-- Add a bundler and deterministic, reproducible Apps Script V8 bundle.
-- Add a V2-only doGet/doPost API contract; do not edit the V1 deployment.
-- Resolve the actor from a trusted Google identity/session, never from a request field. Initially allow only the owner on staging. No broad public/anonymous write access.
-- Wire the V2 DurableWriter and ConfigWriter to real Apps Script LockService, PropertiesService, Sheets Advanced Service and Utilities.
-- Add an explicit staging bootstrap/manifest. Require a separate workbook, separate Apps Script project/deployment, staging environment ID, all known production workbook IDs in the deny-list, distinct browser origin and IndexedDB namespace.
-- Validate spreadsheet ID, exact tab names and IDs, schema version, text cell types, timezone and expected empty/seeded state before accepting writes.
-- Do not automatically clear or recreate a non-empty workbook.
+Implemented in source:
+- Apps Script transport for journal commit, configuration commit and a consistent journal/configuration snapshot.
+- Browser IndexedDB journal/configuration outboxes, acknowledgements and independent cursors.
+- Snapshot pages are applied atomically; reports advance only when both cursors reach the same server-issued basis.
+- UI preview: Overview, Transactions, Cards, Wealth and Setup. Expense, refund, income, transfer and card-payment entry; edit/delete; category budget editor.
 
-### Gate C — browser/server vertical slice
-- Implement transport for commit, config commit, journal pull and config pull.
-- Extend IndexedDB to persist both journal and configuration cursors, pending operations and acknowledgements. A report must not combine journal cursor N with configuration cursor M unless the server gives a consistent read basis.
-- Wire the financial UI to the shared domain/reporting engines. No V1 endpoint or UI is switched.
-- Exercise real browser -> Apps Script -> Sheets -> response -> IndexedDB -> rendered report.
+Still required: connect the browser preview to the deployed staging URL and prove browser → Apps Script → Sheets → acknowledgement → IndexedDB → rendered report using the real workbook. Account management, opening-balance capture/reconciliation and card-rule setup UI remain outstanding.
 
-### Gate D — synthetic financial acceptance
-Use a fresh isolated staging workbook and deterministic fixtures. Verify:
-- Opening positions and reconciliation, including zero difference and correction.
-- Income, expense, refund, transfer, cash withdrawal, investment transfer and card repayment.
-- Edits, deletes, revision history, idempotent retries, same operation ID with changed payload, stale versions and simultaneous writes.
-- Category expenditure, income, savings, budget remaining, account balances, liquid wealth and both net-worth definitions.
-- Card opening billed/unbilled coverage, purchases, refunds, statement close, actual due date, partial/full/late payments, overpayment and issuer adjustment.
-- Reminder eligibility, snooze, dismissal, payment cancellation, due-date changes, durable intent and provider failure handling. Do not send real notifications during acceptance.
-- Formula-like input, invalid amounts/dates/references, unauthorised identity, missing sheet, wrong workbook, manual out-of-band edit and corrupted cursor all fail closed.
-- Two browser profiles, offline restart, concurrent tabs, lost response, retry, restore and no duplicate or resurrected records.
+## Gate D — synthetic financial acceptance: SOURCE READY, LIVE RUN PENDING
 
-### Gate E — legacy parity and migration rehearsal
-- Reproduce V1 owner-specific calculations and known historical chart conventions using golden fixtures.
-- Build a read-only migration analyser for Entries, Config chunks, Balances/time records, CardFix, card open billed/unbilled fields, aliases and investment accounts.
-- Never infer historical budgets or opening balances where source evidence is absent. Preserve unknowns and exception rows.
-- Reconcile each account, cycle/category, statement, income, expenditure, savings and wealth result. Every difference must be classified; no unexplained variance.
-- Verify backup restore in staging before using any real data.
+The Apps Script harness covers:
+- Opening balance observation and reconciliation, including zero-difference observations.
+- Income, expenses, refunds, bank/cash/investment transfers and card payments.
+- Idempotent retries, operation-ID misuse, formula-like plain text and unauthorised writes.
+- Card statement outstanding, refunds, partial/full payments and reminder eligibility/cancellation.
+- Budget remaining, balances, liquid wealth and both net-worth definitions.
+- Consistent journal/configuration cursors.
 
-### Gate F — staging soak and cutover decision
-- Measure p50/p95 and Apps Script execution time, Sheets API calls, rows read/written, quota headroom and lock contention using representative data and concurrent clients.
-- Run a multi-day staging soak and inspect logs, sync cursors, receipts, reminder intents and recovery behaviour.
-- Only after explicit owner approval: freeze V1 writes, drain device outboxes, take a final private snapshot, migrate incrementally, reconcile, then switch the frontend and endpoint together. Keep V1 read-only for rollback. Never dual-write two authorities.
+The harness has not yet run in the real staging workbook. A passing synthetic service-double test is not a substitute.
+
+## Gate E — V1 parity and migration rehearsal: NOT STARTED
+
+- Build a read-only migration analyser for Entries, Config chunks, Balances/time records, CardFix, card billed/unbilled opening fields, aliases and investment accounts.
+- Preserve raw source rows and checksums. Do not invent historical budgets, opening balances or history.
+- Reconcile each account, cycle/category, statement, income, expenditure, savings and wealth result. Classify every difference; no unexplained variance.
+- Verify restore from private backups in an isolated environment before importing any real data.
+
+## Gate F — staging soak and cutover: NOT STARTED
+
+Measure p50/p95, Apps Script execution time, Sheets API calls, row volume, quota headroom and lock contention. Test offline restart, concurrent tabs/devices, lost responses, retries, conflict recovery, backup restore and out-of-band edits. Run a representative soak.
+
+Cutover requires explicit owner approval: freeze V1 writes, drain device outboxes, take a final private snapshot, migrate incrementally, reconcile, then switch frontend and endpoint together. Keep V1 read-only for rollback. Never dual-write two authorities.
 
 ## Non-negotiable boundary
 
-No production workbook ID, production deployment, production data, real reminders or V1 endpoint changes are permitted in this phase. A successful local CI run is Gate A only; it is not evidence that Gates B–F passed.
+- No paid infrastructure or recurring service.
+- Google Sheets remains authoritative.
+- No production workbook IDs, real financial rows, V1 endpoint changes or real reminder delivery in staging.
+- The existing V1 application remains live until explicit cutover approval.
+- A green CI run proves code/test gates only. It does not prove production readiness.

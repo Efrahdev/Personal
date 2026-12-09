@@ -48,6 +48,19 @@ jobs:
             v2/dist-apps-script/appsscript.json
           if-no-files-found: error
           retention-days: 14
+      - name: Build financial web app preview
+        run: npm run build:site
+        working-directory: v2
+      - name: Verify financial web app preview
+        run: npm run verify:site
+        working-directory: v2
+      - name: Upload financial app preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-financial-app-preview
+          path: v2/dist-site/**
+          if-no-files-found: error
+          retention-days: 14
       - name: Set up Python for Chromium browser test
         uses: actions/setup-python@v5
         with:
