@@ -43,7 +43,7 @@ function runtimeConfig(){
  const sheetIds=JSON.parse(prop('BUDGET_V2_SHEET_IDS')) as Record<Tab,number>;
  const metadataSheetId=Number(prop('BUDGET_V2_METADATA_SHEET_ID'));
  const forbiddenIds=JSON.parse(p.getProperty('BUDGET_V2_FORBIDDEN_IDS')||'[]') as string[];
- requireValid(/^staging-[A-Za-z0-9_-]+$/.test(environment)&&Number.isSafeInteger(metadataSheetId)&&Array.isArray(forbiddenIds),'invalid-staging-properties');
+ requireValid(/^staging-[A-Za-z0-9_-]+$/.test(environment)&&Number.isSafeInteger(metadataSheetId)&&Array.isArray(forbiddenIds)&&!FORBIDDEN_HASHES.has(sha256(workbookId))&&metadataSheetId===sheetIds.FinancialConfig&&TABS.every(t=>Number.isSafeInteger(sheetIds[t]))&&new Set(Object.values(sheetIds)).size===TABS.length&&prop('BUDGET_V2_SCHEMA')==='v2-finance-2','invalid-staging-properties');
  return {workbookId,environment,forbiddenIds,sheetIds,metadataSheetId};
 }
 function createHost():DurableHost{return appsScriptHost({LockService,PropertiesService,Sheets,Utilities},runtimeConfig());}
