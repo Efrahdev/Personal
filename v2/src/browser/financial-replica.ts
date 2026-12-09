@@ -49,6 +49,7 @@ export function parseConfigRevision(input:unknown,accounts:ReadonlyMap<string,Ac
   const v=record(input);keys(v,['seq','version','actor','hash','command','recordedAt','journalBasis','journalSeq']);
   const seq=integer(v.seq,1),version=integer(v.version,1),actor=identifier(v.actor);
   requireValid(typeof v.hash==='string'&&/^[a-f0-9]{64}$/.test(v.hash),'invalid-config-hash');
+  requireValid(typeof v.recordedAt==='string','invalid-config-clock');
   const recordedAt=timestamp(v.recordedAt),journalBasis=integer(v.journalBasis,0),journalSeq=v.journalSeq===null?null:integer(v.journalSeq,1);
   const command=parseConfigCommand(v.command,accounts);
   requireValid(JSON.stringify(command)===JSON.stringify(v.command),'noncanonical-config-command');
@@ -82,7 +83,7 @@ export class FinancialReplica {
   private constructor(private readonly db:IDBDatabase){}
   static async open(environment:string,actor:string):Promise<FinancialReplica>{
     requireValid(/^staging-[A-Za-z0-9_-]+$/.test(environment),'unsafe-environment');identifier(actor);
-    const name=JSON.stringify(['budget-v2-finance',environment,actor]),r=indexedDB.open(name,1);
+    const name=JSON.stringify(['budget-v2-finance',environment,actor]),r=indexedDB.open(name,2);
     r.onupgradeneeded=()=>{
       const db=r.result;
       if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');
@@ -90,6 +91,7 @@ export class FinancialReplica {
       if(!db.objectStoreNames.contains('journalHeads'))db.createObjectStore('journalHeads',{keyPath:'transactionId'});
       if(!db.objectStoreNames.contains('journalOutbox'))db.createObjectStore('journalOutbox',{keyPath:'operationId'}).createIndex('ackSeq','ackSeq',{unique:true});
       if(!db.objectStoreNames.contains('configuration'))db.createObjectStore('configuration',{keyPath:'seq'});
+      const configuration=db.transaction?.objectStore ? undefined : undefined;
       if(!db.objectStoreNames.contains('configHeads'))db.createObjectStore('configHeads',{keyPath:'key'});
       if(!db.objectStoreNames.contains('configReceipts'))db.createObjectStore('configReceipts',{keyPath:'receiptKey'});
       if(!db.objectStoreNames.contains('configOutbox'))db.createObjectStore('configOutbox',{keyPath:'operationId'}).createIndex('ackSeq','ackSeq',{unique:true});
@@ -176,9 +178,10 @@ export class FinancialReplica {
       const configStore=t.objectStore('configuration'),configHeads=t.objectStore('configHeads'),configReceipts=t.objectStore('configReceipts'),configOutbox=t.objectStore('configOutbox');
       const existing=await request(configHeads.getAll()) as ConfigHead[],latest=new Map(existing.map(x=>[x.key,x.revision]));
       let lastBasis=integer((await request(meta.get('configJournalBasis')))??0,0);
-      for(const r of page.configuration.changes){
+      for(let index=0;index<page.configuration.changes.length;index++){
+        const r=page.configuration.changes[index]!;
         const key=configKey(r.command.value),prior=latest.get(key),expected=(prior?.version??0)+1;
-        requireValid(r.seq===configCursor+page.configuration.changes.indexOf(r)+1&&r.version===expected&&r.command.expectedVersion===expected-1&&r.journalBasis>=lastBasis&&r.journalBasis<=page.basis.journalSeq,'invalid-config-history');
+        requireValid(r.seq===configCursor+index+1&&r.version===expected&&r.command.expectedVersion===expected-1&&r.journalBasis>=lastBasis&&r.journalBasis<=page.basis.journalSeq,'invalid-config-history');
         validateConfigChange(r.command.value,latest);
         const rk=receiptKey(r.actor,r.command.operationId),seen=await request(configReceipts.get(rk));
         requireValid(!seen,'duplicate-config-operation');
@@ -192,6 +195,8 @@ export class FinancialReplica {
       }
       const nextJournal=page.journal.nextCursor,nextConfig=page.configuration.nextCursor;
       await request(meta.put(nextJournal,'journalCursor'));await request(meta.put(nextConfig,'configCursor'));await request(meta.put(lastBasis,'configJournalBasis'));
+      const linkedConfigs=await request(configStore.index('journalSeq').getAll(IDBKeyRange.upperBound(nextJournal))) as ConfigRevision[];
+      for(const revision of linkedConfigs)if(revision.journalSeq!==null)await this.assertLinkedJournal(t,revision.journalSeq,revision);
       if(nextJournal===page.basis.journalSeq&&nextConfig===page.basis.configSeq)await request(meta.put(page.basis,'consistentCut'));
       // A configuration acknowledgement may have arrived before its linked reconciliation row.
       const waiting=await request(configOutbox.getAll()) as PendingConfig[];
