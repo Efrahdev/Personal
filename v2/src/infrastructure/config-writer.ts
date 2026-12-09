@@ -1,4 +1,5 @@
-import { configKey, parseConfigCommand, validateConfigChange, type ConfigCommand, type ConfigRevision } from '../domain/financial-config.js';
+import { configKey, parseConfigCommand, validateConfigChange, cardConfig, reminderConfig, intentKey, type ConfigCommand, type ConfigRevision } from '../domain/financial-config.js';
+import { planCardReminders } from '../domain/reminders.js';
 import { planReconciliation } from '../application/reconciliation.js';
 import { planCommit, timestamp } from '../application/commit-plan.js';
 import { identifier, integer, requireValid, ValidationError } from '../domain/validation.js';
@@ -22,7 +23,12 @@ export class ConfigWriter {
       const currentVersion=config.latest.get(configKey(cmd.value))?.version??0;if(cmd.expectedVersion!==currentVersion)return {status:'conflict',operationId,currentVersion};
       const seq=integer(config.nextSeq,1),version=integer(currentVersion+1,1),recordedAt=timestamp(this.host.clock()),journalBasis=state.nextSeq-1;let journalSeq:number|null=null;
       const requests:ReturnType<typeof buildCommitBatch>['requests']=[];
-      try{validateConfigChange(cmd.value,config.latest);if(cmd.value.kind==='observation'){
+      try{validateConfigChange(cmd.value,config.latest);
+        if(cmd.value.kind==='reminder-state'||cmd.value.kind==='reminder-intent'){
+          const v=cmd.value;requireValid(v.identity.recipientId===actor,'recipient-forbidden');
+          if(v.kind==='reminder-intent'){const i=v.identity;const candidates=planCardReminders({...cardConfig(config.history,i.cardId),...reminderConfig(config.history,actor),history:state.history,accounts:state.accounts,cardId:i.cardId,recipientId:actor,nowMs:Date.parse(recordedAt)});requireValid(candidates.some(c=>c.key===intentKey(i,v.slot)),'reminder-not-eligible');}
+        }
+        if(cmd.value.kind==='observation'){
         const v=cmd.value;const plan=planReconciliation(state.history,state.accounts,v.observation,v.equityAccount,this.today());
         if(plan.event){const command={kind:'save' as const,event:plan.event,operationId,expectedRevision:0};const p=planCommit(command,state.latest,state.accounts,state.nextSeq,()=>recordedAt);requireValid('next' in p,'reconciliation-conflict');requests.push(...buildCommitBatch(this.host.layout,actor,command,p.next,p.result,hash,state.accounts).requests);journalSeq=p.next.commitSeq;}
       }}catch(e){return {status:'rejected',operationId,code:e instanceof ValidationError?e.code:'invalid-config'};}
