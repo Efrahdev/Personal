@@ -145,7 +145,7 @@ function applyTransactionFilters():void{
  const list=document.querySelector<HTMLElement>('#transaction-list');if(!list)return;
  const query=(document.querySelector<HTMLInputElement>('#transaction-search')?.value||'').trim().toLocaleLowerCase();
  const kind=document.querySelector<HTMLSelectElement>('#transaction-kind')?.value||'';
- const rows=[...list.querySelectorAll<HTMLElement>('.activity-row')];let visible=0;
+ const rows=Array.from(list.querySelectorAll<HTMLElement>('.activity-row'));let visible=0;
  for(const row of rows){const matches=(!query||(row.dataset.search||'').includes(query))&&(!kind||row.dataset.kind===kind);row.hidden=!matches;if(matches)visible++;}
  const empty=document.querySelector<HTMLElement>('#transaction-empty');if(empty)empty.hidden=visible!==0;
  const count=document.querySelector<HTMLElement>('#transaction-count');if(count)count.textContent=visible+' of '+rows.length+' entries shown';
