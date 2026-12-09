@@ -36,7 +36,7 @@ jobs:
       - name: Build deployable Apps Script staging bundle
         run: npm run bundle:apps-script
         working-directory: v2
-      - name: Upload Apps Script staging package
+      - name: Verify generated Apps Script package\n        run: npm run verify:apps-script\n        working-directory: v2\n      - name: Upload Apps Script staging package
         uses: actions/upload-artifact@v4
         with:
           name: budget-v2-apps-script-staging
@@ -52,7 +52,7 @@ jobs:
       - name: Install Playwright
         run: python -m pip install playwright
       - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+        run: python -m playwright install chromium
       - name: Run real Chromium IndexedDB synchronisation tests
         run: npm run test:browser
         working-directory: v2

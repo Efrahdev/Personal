@@ -61,7 +61,7 @@ function snapshot(host:DurableHost,journalCursor:number,configCursor:number,limi
   const state=host.read(),config=state.configuration;requireValid(config,'configuration-unavailable');requireValid(recoverFence(host,state),'unresolved-commit');
   const j=state.history.length,c=config.history.length;requireValid(journalCursor<=j&&configCursor<=c,'cursor-ahead');
   const journalChanges=state.history.slice(journalCursor,journalCursor+limit),configChanges=config.history.slice(configCursor,configCursor+limit);
-  return {status:'ok',basis:{journalSeq:j,configSeq:c},journal:{changes:journalChanges,nextCursor:journalCursor+journalChanges.length,hasMore:journalCursor+journalChanges.length<j},configuration:{changes:configChanges,nextCursor:configCursor+configChanges.length,hasMore:configCursor+configChanges.length<c}};
+  return {status:'ok',basis:{journalSeq:j,configSeq:c},accounts:[...state.accounts.values()],journal:{changes:journalChanges,nextCursor:journalCursor+journalChanges.length,hasMore:journalCursor+journalChanges.length<j},configuration:{changes:configChanges,nextCursor:configCursor+configChanges.length,hasMore:configCursor+configChanges.length<c}};
  }finally{host.unlock();}
 }
 function statusPayload(){

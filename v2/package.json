@@ -8,7 +8,8 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:browser": "python tests/run-browser-sync.py",
     "test:ci": "npm test && npm run test:browser",
-    "bundle:apps-script": "npm run build && node scripts/build-apps-script.mjs"
+    "bundle:apps-script": "npm run build && node scripts/build-apps-script.mjs",
+    "verify:apps-script": "node scripts/verify-apps-script-bundle.mjs"
   },
   "devDependencies": {
     "typescript": "5.8.3",
