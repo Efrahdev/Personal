@@ -137,6 +137,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
+                    ui_page.unroute('**/*', route_ui)
                     ui_page.goto(file_url)
                     ui_page.locator('.app-shell').wait_for(timeout=10000)
                     assert ui_page.locator('.preview-banner').count() == 1
