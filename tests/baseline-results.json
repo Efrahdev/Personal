@@ -1,0 +1,202 @@
+{
+  "source": "4b08b18835bc4d3f978433506edf28929f51fb15",
+  "execution": "isolated JavaScript runtime, pinned source slices, synthetic fixtures and in-memory Sheet test double",
+  "results": [
+    {
+      "name": "Card purchase and repayment: expenditure once",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 10000,
+      "expected": 10000
+    },
+    {
+      "name": "Card repayment clears debt",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 0,
+      "expected": 0
+    },
+    {
+      "name": "Card repayment reduces bank only once",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 90000,
+      "expected": 90000
+    },
+    {
+      "name": "Card refund reduces expenditure",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 8000,
+      "expected": 8000
+    },
+    {
+      "name": "Card overpayment remains credit",
+      "kind": "preserve",
+      "ok": true,
+      "actual": -1000,
+      "expected": -1000
+    },
+    {
+      "name": "ATM and investment do not count as expenditure",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 0,
+      "expected": 0
+    },
+    {
+      "name": "Cash, investment, bank and salary alias",
+      "kind": "preserve",
+      "ok": true,
+      "actual": [
+        6000,
+        20000,
+        105000,
+        30000
+      ],
+      "expected": [
+        6000,
+        20000,
+        105000,
+        30000
+      ]
+    },
+    {
+      "name": "Remaining budget is per-category; discretionary does not consume allocations",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 7000,
+      "expected": 7000
+    },
+    {
+      "name": "Discretionary counts as expenditure",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 15500,
+      "expected": 15500
+    },
+    {
+      "name": "Owner-defined net worth subtracts remaining budget",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 78500,
+      "expected": 78500
+    },
+    {
+      "name": "December to January cycle boundary",
+      "kind": "preserve",
+      "ok": true,
+      "actual": [
+        "2026-12",
+        "2027-01"
+      ],
+      "expected": [
+        "2026-12",
+        "2027-01"
+      ]
+    },
+    {
+      "name": "Statement dates clamp in leap/non-leap February",
+      "kind": "preserve",
+      "ok": true,
+      "actual": [
+        "2024-02-29",
+        "2025-02-28"
+      ],
+      "expected": [
+        "2024-02-29",
+        "2025-02-28"
+      ]
+    },
+    {
+      "name": "Pay By next month when day precedes statement",
+      "kind": "preserve",
+      "ok": true,
+      "actual": "2027-01-04",
+      "expected": "2027-01-04"
+    },
+    {
+      "name": "Historical balance covers same-day movement",
+      "kind": "preserve",
+      "ok": true,
+      "actual": false,
+      "expected": false
+    },
+    {
+      "name": "Snapshot later-created entry included",
+      "kind": "preserve",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "name": "Earlier entry in same second wrongly included",
+      "kind": "known-defect",
+      "ok": true,
+      "actual": true,
+      "expected": true,
+      "v2Expected": false
+    },
+    {
+      "name": "Future repayment prematurely clears current card liability",
+      "kind": "known-defect",
+      "ok": true,
+      "actual": 0,
+      "expected": 0,
+      "v2Expected": 10000
+    },
+    {
+      "name": "Existing historical card helper excludes future payment",
+      "kind": "preserve",
+      "ok": true,
+      "actual": 10000,
+      "expected": 10000
+    },
+    {
+      "name": "Future payment prematurely reduces bank",
+      "kind": "known-defect",
+      "ok": true,
+      "actual": 90000,
+      "expected": 90000,
+      "v2Expected": 100000
+    },
+    {
+      "name": "Single-account update erases other account on same date",
+      "kind": "known-defect",
+      "ok": true,
+      "actual": [
+        "bank"
+      ],
+      "expected": [
+        "bank"
+      ],
+      "v2Expected": [
+        "bank",
+        "cash"
+      ]
+    },
+    {
+      "name": "Restore failure occurs after destructive clearing",
+      "kind": "known-defect",
+      "ok": true,
+      "actual": [
+        true,
+        1,
+        1,
+        1
+      ],
+      "expected": [
+        true,
+        1,
+        1,
+        1
+      ],
+      "v2Expected": [
+        true,
+        2,
+        2,
+        2
+      ]
+    }
+  ]
+}
