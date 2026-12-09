@@ -13,7 +13,7 @@ export interface ScriptServices {
 export function appsScriptHost(s:ScriptServices,config:{workbookId:string;environment:string;forbiddenIds:readonly string[];sheetIds:Readonly<Record<Tab,number>>;metadataSheetId?:number}):DurableHost {
   const {workbookId,environment,sheetIds,metadataSheetId}=config;
   const extended=metadataSheetId!==undefined;const allHeaders=extended?{...headers,FinancialConfig:configHeaders}:headers;const names=Object.keys(allHeaders) as (Tab|'FinancialConfig')[];const layoutIds={...sheetIds,FinancialConfig:metadataSheetId};
-  requireValid(/^[A-Za-z0-9_-]{20,}$/.test(workbookId) && /^staging-[A-Za-z0-9_-]+$/.test(environment) && config.forbiddenIds.length>0 && !config.forbiddenIds.includes(workbookId),'unsafe-environment');
+  requireValid(/^[A-Za-z0-9_-]{20,}$/.test(workbookId) && /^staging-[A-Za-z0-9_-]+$/.test(environment) && Array.isArray(config.forbiddenIds) && !config.forbiddenIds.includes(workbookId),'unsafe-environment');
   const props=s.PropertiesService.getScriptProperties(),lock=s.LockService.getScriptLock(),key='budget-v2-pending:'+workbookId;
   requireValid(props.getProperty('BUDGET_V2_STAGING_ID')===workbookId && props.getProperty('BUDGET_V2_ENVIRONMENT')===environment,'staging-not-authorised');
   requireValid(new Set(names.map(t=>layoutIds[t])).size===names.length && names.every(t=>Number.isSafeInteger(layoutIds[t])&&layoutIds[t]!>=0),'invalid-layout');

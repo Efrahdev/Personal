@@ -33,6 +33,18 @@ jobs:
       - name: Compile server and browser code and run financial tests
         run: npm test
         working-directory: v2
+      - name: Build deployable Apps Script staging bundle
+        run: npm run bundle:apps-script
+        working-directory: v2
+      - name: Upload Apps Script staging package
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-apps-script-staging
+          path: |
+            v2/dist-apps-script/Code.gs
+            v2/dist-apps-script/appsscript.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Set up Python for Chromium browser test
         uses: actions/setup-python@v5
         with:
