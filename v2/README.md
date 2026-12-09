@@ -30,7 +30,7 @@ The isolated CI pipeline has passed:
 - Strict server/browser TypeScript compilation.
 - Apps Script V8 bundle generation and manifest/entry-point verification.
 
-The financial UI preview is now built and verified by CI as a separate artifact. The current UI build is not yet published or connected to a live Apps Script endpoint.
+The financial UI preview is built and verified by CI as a separate artifact. Open the artifact's `index.html?preview=1` to inspect all five sections using deterministic, read-only synthetic data; this mode does not call Apps Script, Sheets or IndexedDB. The normal UI mode remains the authenticated staging connection flow and is not yet connected to a live Apps Script endpoint.
 
 CI tests use synthetic fixtures and service doubles. They do not prove that the live Apps Script runtime has been installed, that the staging workbook accepts writes, or that migration parity has passed.
 
