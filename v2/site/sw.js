@@ -1,4 +1,4 @@
-const CACHE='budget-v2-shell-v1';
+const CACHE='budget-v2-shell-v2';
 const BASE=new URL('./',self.location.href);
 const ASSETS=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./icon.svg'].map(x=>new URL(x,BASE).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
