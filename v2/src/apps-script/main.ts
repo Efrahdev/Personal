@@ -79,11 +79,11 @@ export function setupBudgetV2Staging(){
  const zone=ss.getSpreadsheetTimeZone();requireValid(zone==='Asia/Calcutta'||zone==='Asia/Kolkata','wrong-staging-time-zone');
  const accountSheet=byName.get('Accounts');requireValid(accountSheet&&accountSheet.getLastRow()===15,'invalid-synthetic-account-count');
  const accountRows=accountSheet.getRange('A2:A15').getDisplayValues();
- requireValid(accountRows.every(r=>{try{return JSON.parse(r[0]).name.includes('(synthetic)');}catch{return false;}}),'non-synthetic-account-catalogue');
+ requireValid(accountRows.every(r=>{try{const account=JSON.parse(r[0]??'null');return typeof account?.name==='string'&&account.name.includes('(synthetic)');}catch{return false;}}),'non-synthetic-account-catalogue');
  for(const name of ['Transactions','Ledger','ChangeLog','Operations','FinancialConfig'])requireValid(byName.get(name)?.getLastRow()===1,'staging-workbook-not-empty');
  const owner=(Session.getEffectiveUser().getEmail()||Session.getActiveUser().getEmail()).trim().toLowerCase();
  requireValid(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(owner),'owner-email-unavailable');
- const environment=rows[1][1],p=props();
+ const environment=rows[1]?.[1]??'',p=props();
  requireValid(!p.getProperty('BUDGET_V2_STAGING_ID')||p.getProperty('BUDGET_V2_STAGING_ID')===id,'staging-workbook-already-pinned');
  requireValid(!p.getProperty('BUDGET_V2_OWNER_EMAIL')||p.getProperty('BUDGET_V2_OWNER_EMAIL')===owner,'staging-owner-mismatch');
  requireValid(!p.getProperty('BUDGET_V2_ENVIRONMENT')||p.getProperty('BUDGET_V2_ENVIRONMENT')===environment,'staging-environment-mismatch');

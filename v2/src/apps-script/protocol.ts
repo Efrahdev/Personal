@@ -10,7 +10,7 @@ export type ApiRequest =
  | {action:'configPull';session:string;cursor:number;limit:number}
  | {action:'snapshot';session:string;journalCursor:number;configCursor:number;limit:number};
 const token=(v:unknown,code:string)=>{requireValid(typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),code);return v;};
-const email=(v:unknown)=>{requireValid(typeof v==='string','invalid-email');const s=v.trim().toLowerCase();requireValid(s.length<=254&&/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(s),'invalid-email');return s;};
+const email=(v:unknown)=>{requireValid(typeof v==='string','invalid-email');const s=v.trim().toLowerCase();requireValid(s.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s),'invalid-email');return s;};
 export function parseApiRequest(input:unknown):ApiRequest{
  const v=record(input);requireValid(typeof v.action==='string','invalid-action');
  switch(v.action){
