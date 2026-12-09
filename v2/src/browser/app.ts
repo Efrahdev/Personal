@@ -4,7 +4,8 @@ import { parseINR } from '../domain/money.js';
 import { calendarDate, type CalendarDate } from '../domain/date.js';
 import { cycleContaining, reportFinance } from '../domain/reporting.js';
 import { activeAsOf } from '../domain/ledger.js';
-import { cardConfig, configKey, reportingConfig, type AllocationSnapshot, type ConfigCommand } from '../domain/financial-config.js';
+import { cardConfig, configKey, reportingConfig, type ConfigCommand, type ConfigValue } from '../domain/financial-config.js';
+import type { AllocationSnapshot, ExpenseGroup } from '../domain/reporting.js';
 import { cardReport } from '../domain/card-statements.js';
 import type { Account, FinancialEvent, JournalRevision } from '../domain/contracts.js';
 
@@ -123,7 +124,7 @@ function renderCards(report:ReturnType<typeof buildReport>):string{
  return report.cardReports.map(c=>{
   if(!c.report)return '<section class="panel"><div class="panel-head"><div><div class="eyebrow">CARD ACCOUNT</div><h2>'+html(c.account.name)+'</h2></div><span class="pill warning">Setup required</span></div><p>Statement windows are not yet configured. V2 will not guess statement dates or due dates.</p></section>';
   const x=c.report;
-  return '<section class="panel"><div class="panel-head"><div><div class="eyebrow">CARD STATEMENT LEDGER</div><h2>'+html(c.account.name)+'</h2></div><span class="pill">'+html(String(x.statements.length))+' statements</span></div><div class="metric-grid three">'+renderMetric('Total outstanding',fmt(x.owed),'Ledger-derived liability')+renderMetric('Due now',fmt(x.dueNow),'Closed statements')+renderMetric('Upcoming',fmt(x.upcoming),'Open statements')+'</div><div class="statement-list">'+x.statements.map(s=>'<div class="statement-row"><div><strong>'+fmtDate(s.statementDate)+'</strong><span>Due '+fmtDate(s.dueDate)+' · '+html(s.status.replaceAll('-',' '))+'</span></div><div><strong>'+fmt(s.outstanding)+'</strong><span>Paid '+fmt(s.paid)+' of '+fmt(s.billed)+'</span></div></div>').join('')+'</div></section>';
+  return '<section class="panel"><div class="panel-head"><div><div class="eyebrow">CARD STATEMENT LEDGER</div><h2>'+html(c.account.name)+'</h2></div><span class="pill">'+html(String(x.statements.length))+' statements</span></div><div class="metric-grid three">'+renderMetric('Total outstanding',fmt(x.owed),'Ledger-derived liability')+renderMetric('Due now',fmt(x.dueNow),'Closed statements')+renderMetric('Upcoming',fmt(x.upcoming),'Open statements')+'</div><div class="statement-list">'+x.statements.map(s=>'<div class="statement-row"><div><strong>'+fmtDate(s.statementDate)+'</strong><span>Due '+fmtDate(s.dueDate)+' · '+html(s.status.replace(/-/g,' '))+'</span></div><div><strong>'+fmt(s.outstanding)+'</strong><span>Paid '+fmt(s.paid)+' of '+fmt(s.billed)+'</span></div></div>').join('')+'</div></section>';
  }).join('')||'<section class="panel"><h2>No credit cards</h2><p>Card accounts will appear here when configured.</p></section>';
 }
 function renderWealth(report:ReturnType<typeof buildReport>):string{
@@ -280,12 +281,12 @@ function openBudget(){openDialog('#budget-dialog');}
 async function saveBudget(form:HTMLFormElement){
  if(!replica||!model)return;
  const report=buildReport(),current=report?.kind==='ready'?report.config.budget:null,period=current?.period??cycleContaining(today(),25),fd=new FormData(form);
- const allocations=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>{
+ const allocations:AllocationSnapshot['allocations']=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>{
   const raw=String(fd.get('amount-'+a.id)||'').trim(),unplanned=fd.get('unplanned-'+a.id)==='on';
   const amount=unplanned?0:raw?parseINR(raw):null;
-  return {accountId:a.id,group:String(fd.get('group-'+a.id)||'Variable'),unplanned,amount};
+  return {accountId:a.id,group:String(fd.get('group-'+a.id)||'Variable') as ExpenseGroup,unplanned,amount};
  });
- const value={kind:'budget' as const,snapshot:{period,allocations}};
+ const value:ConfigValue={kind:'budget',snapshot:{period,allocations}};
  const key=configKey(value),latest=model.configuration.filter(r=>configKey(r.command.value)===key).sort((a,b)=>b.version-a.version)[0];
  const command:ConfigCommand={operationId:id('cfg'),expectedVersion:latest?.version??0,value};
  await replica.enqueueConfig(command);
