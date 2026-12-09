@@ -90,8 +90,8 @@ export class FinancialReplica {
       if(!db.objectStoreNames.contains('journal'))db.createObjectStore('journal',{keyPath:'commitSeq'});
       if(!db.objectStoreNames.contains('journalHeads'))db.createObjectStore('journalHeads',{keyPath:'transactionId'});
       if(!db.objectStoreNames.contains('journalOutbox'))db.createObjectStore('journalOutbox',{keyPath:'operationId'}).createIndex('ackSeq','ackSeq',{unique:true});
-      if(!db.objectStoreNames.contains('configuration'))db.createObjectStore('configuration',{keyPath:'seq'});
-      const configuration=db.transaction?.objectStore ? undefined : undefined;
+      const configuration=db.objectStoreNames.contains('configuration')?r.transaction!.objectStore('configuration'):db.createObjectStore('configuration',{keyPath:'seq'});
+      if(!configuration.indexNames.contains('journalSeq'))configuration.createIndex('journalSeq','journalSeq',{unique:false});
       if(!db.objectStoreNames.contains('configHeads'))db.createObjectStore('configHeads',{keyPath:'key'});
       if(!db.objectStoreNames.contains('configReceipts'))db.createObjectStore('configReceipts',{keyPath:'receiptKey'});
       if(!db.objectStoreNames.contains('configOutbox'))db.createObjectStore('configOutbox',{keyPath:'operationId'}).createIndex('ackSeq','ackSeq',{unique:true});
