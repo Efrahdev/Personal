@@ -10,8 +10,8 @@ export interface SheetLayout {
 type Cell = { userEnteredValue: { stringValue: string } };
 type Row = { values: Cell[] };
 type Request = { appendCells: { sheetId: number; rows: Row[]; fields: 'userEnteredValue' } } | { updateCells: { start: {sheetId:number;rowIndex:number;columnIndex:number}; rows: Row[]; fields:'userEnteredValue' } };
-const row=(...values: string[]): Row => ({values:values.map(stringValue=>({userEnteredValue:{stringValue}}))});
-const append=(sheetId:number,rows:Row[]):Request=>({appendCells:{sheetId,rows,fields:'userEnteredValue'}});
+export const row=(...values: string[]): Row => ({values:values.map(stringValue=>({userEnteredValue:{stringValue}}))});
+export const append=(sheetId:number,rows:Row[]):Request=>({appendCells:{sheetId,rows,fields:'userEnteredValue'}});
 /** Pure request encoder only. No API, credentials or spreadsheet ID. All cells
  * use explicit strings to prevent formula execution and Sheets number rounding. */
 export function buildCommitBatch(layout:SheetLayout, actorId:string, input:unknown, revision:JournalRevision, receipt:Extract<CommitResult,{status:'committed'}>, payloadHash:string, accounts:ReadonlyMap<string,Account>): {requests:Request[]} {

@@ -2,17 +2,18 @@ import type { Account, JournalLine, JournalRevision } from '../domain/contracts.
 import { accountIndex, post } from '../domain/ledger.js';
 import { identifier, integer, parseEvent, requireValid } from '../domain/validation.js';
 import { paise } from '../domain/money.js';
+import type { Configuration } from '../domain/financial-config.js';
 import { timestamp, validateRefunds, type Receipt } from '../application/commit-plan.js';
 export const headers={Accounts:['accountJson'],Transactions:['id','revision','commitSeq','recordedAt','status','eventJson'],Ledger:['id','revision','lineNo','accountId','side','amountPaise'],ChangeLog:['commitSeq','entity','id','revision','action'],Operations:['actorId','operationId','payloadHash','status','commitSeq','revision'],Config:['key','value']} as const;
 export type Tab=keyof typeof headers;
 export type Tables=Readonly<Record<Tab,readonly (readonly string[])[]>>;
 export type StoredReceipt={actorId:string;hash:string;result:Receipt};
-export type State={accounts:ReadonlyMap<string,Account>;history:readonly JournalRevision[];latest:ReadonlyMap<string,JournalRevision>;receipts:ReadonlyMap<string,StoredReceipt>;nextSeq:number};
+export type State={accounts:ReadonlyMap<string,Account>;history:readonly JournalRevision[];latest:ReadonlyMap<string,JournalRevision>;receipts:ReadonlyMap<string,StoredReceipt>;nextSeq:number;configuration?:Configuration};
 export const receiptKey=(actor:string,op:string)=>JSON.stringify([actor,op]);
 export function decimal(s:unknown,min=1):number {requireValid(typeof s==='string' && /^(0|[1-9]\d*)$/.test(s),'invalid-cell-integer');return integer(Number(s),min);}
-export function decode(t:Tables,environment:string):State {
+export function decode(t:Tables,environment:string,extended=false):State {
   const rows=(name:Tab)=>{const r=t[name],h=headers[name];requireValid(r.length>0 && JSON.stringify(r[0])===JSON.stringify(h),'invalid-header');for(const v of r.slice(1))requireValid(v.length===h.length && v.every(x=>typeof x==='string'),'invalid-row');return r.slice(1);};
-  const config=rows('Config');requireValid(config.length===3 && config[0]?.[0]==='environment' && config[0]?.[1]===environment && config[1]?.[0]==='schema' && config[1]?.[1]==='v2-finance-1' && config[2]?.[0]==='nextSeq','wrong-environment-or-schema');
+  const config=rows('Config');requireValid(config.length===(extended?4:3) && config[0]?.[0]==='environment' && config[0]?.[1]===environment && config[1]?.[0]==='schema' && config[1]?.[1]===(extended?'v2-finance-2':'v2-finance-1') && config[2]?.[0]==='nextSeq' && (!extended||config[3]?.[0]==='nextConfigSeq'),'wrong-environment-or-schema');
   const nextSeq=decimal(config[2]?.[1]),accounts=accountIndex(rows('Accounts').map(r=>JSON.parse(r[0]!)));
   const postings=new Map<string,JournalLine[]>();
   for(const [id,rev,lineNo,account,side,amount] of rows('Ledger')){const key=JSON.stringify([identifier(id),decimal(rev)]),list=postings.get(key)??[];requireValid(decimal(lineNo)===list.length+1 && (side==='debit'||side==='credit'),'invalid-posting');list.push({accountId:identifier(account),side,amount:paise(decimal(amount))});postings.set(key,list);}
