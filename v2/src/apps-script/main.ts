@@ -41,7 +41,8 @@ const prop=(k:string)=>{const v=props().getProperty(k);requireValid(v!==null&&v.
 function runtimeConfig(){
  const p=props(),workbookId=prop('BUDGET_V2_STAGING_ID'),environment=prop('BUDGET_V2_ENVIRONMENT');
  const allSheetIds=JSON.parse(prop('BUDGET_V2_SHEET_IDS')) as Record<string,number>;
- const sheetIds:Record<Tab,number>={Accounts:allSheetIds.Accounts,Transactions:allSheetIds.Transactions,Ledger:allSheetIds.Ledger,ChangeLog:allSheetIds.ChangeLog,Operations:allSheetIds.Operations,Config:allSheetIds.Config};
+ const sheetId=(name:string)=>{const value=allSheetIds[name];requireValid(Number.isSafeInteger(value),'invalid-staging-sheet-id');return value as number;};
+ const sheetIds:Record<Tab,number>={Accounts:sheetId('Accounts'),Transactions:sheetId('Transactions'),Ledger:sheetId('Ledger'),ChangeLog:sheetId('ChangeLog'),Operations:sheetId('Operations'),Config:sheetId('Config')};
  const metadataSheetId=Number(prop('BUDGET_V2_METADATA_SHEET_ID'));
  const forbiddenIds=JSON.parse(p.getProperty('BUDGET_V2_FORBIDDEN_IDS')||'[]') as string[];
  requireValid(/^staging-[A-Za-z0-9_-]+$/.test(environment)&&Number.isSafeInteger(metadataSheetId)&&Array.isArray(forbiddenIds)&&!FORBIDDEN_HASHES.has(sha256(workbookId))&&metadataSheetId===allSheetIds.FinancialConfig&&Object.keys(allSheetIds).length===TABS.length&&TABS.every(t=>Number.isSafeInteger(allSheetIds[t]))&&new Set(Object.values(allSheetIds)).size===TABS.length&&prop('BUDGET_V2_SCHEMA')==='v2-finance-2','invalid-staging-properties');
