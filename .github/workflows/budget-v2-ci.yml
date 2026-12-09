@@ -1,0 +1,46 @@
+name: Budget V2 financial checks
+
+on:
+  push:
+    branches:
+      - architecture/v2
+  pull_request:
+    branches:
+      - architecture/v2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: budget-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  financial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out isolated V2 branch
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned TypeScript dependency
+        run: npm install --no-package-lock --ignore-scripts
+        working-directory: v2
+      - name: Compile server and browser code and run financial tests
+        run: npm test
+        working-directory: v2
+      - name: Set up Python for Chromium browser test
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: python -m pip install playwright
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Run real Chromium IndexedDB synchronisation tests
+        run: npm run test:browser
+        working-directory: v2

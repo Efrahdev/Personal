@@ -6,7 +6,7 @@ import type { SheetLayout } from './sheets-batch.js';
 export interface ScriptServices {
   LockService:{getScriptLock():{tryLock(ms:number):boolean;releaseLock():void}};
   PropertiesService:{getScriptProperties():{getProperty(k:string):string|null;setProperty(k:string,v:string):unknown;deleteProperty(k:string):unknown}};
-  Sheets:{Spreadsheets:{get(id:string,options:{ranges:string[];fields:string}):unknown;batchUpdate(body:unknown,id:string):unknown}};
+  Sheets:{Spreadsheets:{get(id:string,options:{ranges:string[];includeGridData:boolean;fields:string}):unknown;batchUpdate(body:unknown,id:string):unknown}};
   Utilities:{DigestAlgorithm:{SHA_256:unknown};Charset:{UTF_8:unknown};computeDigest(algorithm:unknown,text:string,charset:unknown):number[]};
 }
 /** Construct only inside a separate staging Apps Script project. No web endpoint. */
@@ -20,7 +20,7 @@ export function appsScriptHost(s:ScriptServices,config:{workbookId:string;enviro
   const layout:SheetLayout={transactions:sheetIds.Transactions,ledger:sheetIds.Ledger,changeLog:sheetIds.ChangeLog,operations:sheetIds.Operations,config:sheetIds.Config,cursorRow:3,cursorColumn:1};
   let held=false;const locked=()=>requireValid(held,'lock-required');
   return {layout,...(metadataSheetId===undefined?{}:{metadataSheetId}),lock(){requireValid(!held,'lock-already-held');held=lock.tryLock(10000);return held;},unlock(){locked();held=false;lock.releaseLock();},
-    read(){locked();const response=s.Sheets.Spreadsheets.get(workbookId,{ranges:names.map(t=>`'${t}'!A:${String.fromCharCode(64+(t==='FinancialConfig'?configHeaders:headers[t]).length)}`),fields:'spreadsheetId,sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(userEnteredValue))))'}) as {spreadsheetId?:string;sheets?:{properties?:{sheetId?:number;title?:string};data?:{startRow?:number;startColumn?:number;rowData?:{values?:{userEnteredValue?:{stringValue?:string}}[]}[]}[]}[]};
+    read(){locked();const response=s.Sheets.Spreadsheets.get(workbookId,{ranges:names.map(t=>`'${t}'!A:${String.fromCharCode(64+(t==='FinancialConfig'?configHeaders:headers[t]).length)}`),includeGridData:true,fields:'spreadsheetId,sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(userEnteredValue))))'}) as {spreadsheetId?:string;sheets?:{properties?:{sheetId?:number;title?:string};data?:{startRow?:number;startColumn?:number;rowData?:{values?:{userEnteredValue?:{stringValue?:string}}[]}[]}[]}[]};
       requireValid(response.spreadsheetId===workbookId && Array.isArray(response.sheets),'wrong-workbook');
       const tables:Partial<Record<Tab|'FinancialConfig',string[][]>>={};
       for(const sh of response.sheets){const tab=sh.properties?.title as Tab|'FinancialConfig';requireValid(names.includes(tab)&&!tables[tab]&&sh.properties?.sheetId===layoutIds[tab]&&sh.data?.length===1,'wrong-sheet');const g=sh.data[0]!;requireValid((g.startRow??0)===0&&(g.startColumn??0)===0,'wrong-range');
