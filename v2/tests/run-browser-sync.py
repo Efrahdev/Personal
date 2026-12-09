@@ -54,10 +54,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         ui_results.append({'name': name, 'ok': False, 'error': str(error)})
 
                 def overview_check():
-                    body = ui_page.locator('body').inner_text()
-                    for text in ['Overview', 'Available liquid money', 'Owner-defined net worth',
-                                 'Conventional net worth', 'Income', 'Expenditure', 'Still to spend',
-                                 'Budget remaining', 'Billed outstanding']:
+                    body = ui_page.locator('body').inner_text().lower()
+                    for text in ['overview', 'available liquid money', 'owner-defined net worth',
+                                 'conventional net worth', 'income', 'expenditure', 'still to spend',
+                                 'budget remaining', 'billed outstanding']:
                         assert text in body, f'missing overview content: {text}'
                     assert ui_page.locator('.preview-banner').count() == 1
                     assert ui_page.locator('.sidebar [data-view]').count() == 5
@@ -93,11 +93,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def wealth_check():
                     ui_page.locator('.sidebar [data-view="wealth"]').click()
-                    body = ui_page.locator('body').inner_text()
-                    assert 'Owner-defined net worth' in body
-                    assert 'Conventional net worth' in body
-                    assert 'Available liquid' in body
-                    assert 'Balance unknown' not in body
+                    body = ui_page.locator('body').inner_text().lower()
+                    assert 'owner-defined net worth' in body
+                    assert 'conventional net worth' in body
+                    assert 'available liquid' in body
+                    assert 'balance unknown' not in body
 
                 check_ui('wealth view labels both net-worth definitions', wealth_check)
 
@@ -134,6 +134,15 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     assert ui_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
                 check_ui('mobile navigation and narrow viewport avoid horizontal overflow', mobile_check)
+
+                def file_preview_check():
+                    file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
+                    ui_page.goto(file_url)
+                    ui_page.locator('.app-shell').wait_for(timeout=10000)
+                    assert ui_page.locator('.preview-banner').count() == 1
+                    assert 'overview' in ui_page.locator('body').inner_text().lower()
+
+                check_ui('preview opens directly from the extracted HTML file', file_preview_check)
                 check_ui('preview makes no external requests', lambda: (
                     None if not external_requests else (_ for _ in ()).throw(AssertionError(str(external_requests)))
                 ))

@@ -15,7 +15,7 @@ if(!root)throw new Error('app-root-missing');
 const ENDPOINT_KEY='budget.v2.endpoint',SESSION_KEY='budget.v2.session';
 type SavedSession={endpoint:string;token:string;expiresAt:number};
 const previewMode=new URLSearchParams(window.location.search).get('preview')==='1';
-let endpoint=localStorage.getItem(ENDPOINT_KEY)||'';
+let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
 let environment='',view='overview',loginStep:'endpoint'|'email'|'code'='endpoint',emailValue='',editingId:string|null=null;
 let busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined;
