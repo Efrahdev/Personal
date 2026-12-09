@@ -283,7 +283,7 @@ async function saveBudget(form:HTMLFormElement){
  const report=buildReport(),current=report?.kind==='ready'?report.config.budget:null,period=current?.period??cycleContaining(today(),25),fd=new FormData(form);
  const allocations:AllocationSnapshot['allocations']=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>{
   const raw=String(fd.get('amount-'+a.id)||'').trim(),unplanned=fd.get('unplanned-'+a.id)==='on';
-  const amount=unplanned?0:raw?parseINR(raw):null;
+  const amount=unplanned?parseINR('0'):raw?parseINR(raw):null;
   return {accountId:a.id,group:String(fd.get('group-'+a.id)||'Variable') as ExpenseGroup,unplanned,amount};
  });
  const value:ConfigValue={kind:'budget',snapshot:{period,allocations}};
