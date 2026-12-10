@@ -1,3 +1,4 @@
+import {vaultServiceUrl} from '../domain/vault-service.js';
 import {appsScriptHost,type ScriptServices} from '../infrastructure/apps-script-host.js';
 import {DurableWriter,recoverFence,type DurableHost} from '../infrastructure/durable-writer.js';
 import {ConfigWriter} from '../infrastructure/config-writer.js';
@@ -123,7 +124,7 @@ function configWriter(host:DurableHost){return new ConfigWriter(host,a=>a===ACTO
 function dispatch(req:ApiRequest):unknown{
  requireStagingPassword(req.password);
  const actor=ACTOR;
- if(req.action==='health')return statusPayload();
+ if(req.action==='health')return {...statusPayload(),vaultServiceUrl:vaultServiceUrl(props().getProperty('BUDGET_V2_PRIVATE_VAULT_URL'))};
  const host=createHost();
  switch(req.action){
   case 'commit':return {ok:true,result:writer(host).commit(actor,req.command)};
