@@ -180,6 +180,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert vault_page.locator('#vault-count').inner_text() == '1 records'
                         # Actual Budget navigation, in the same tab, with an imported legacy fixture.
                         # Preview host loads the real viewer only for the synthetic import test.
+                        ui_page.bring_to_front()
                         original_url = ui_page.url
                         link.click()
                         frame = ui_page.frame_locator('#vault-frame')
@@ -226,6 +227,41 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 check_ui('preview has no uncaught browser errors', lambda: (
                     None if not page_errors else (_ for _ in ()).throw(AssertionError(str(page_errors)))
                 ))
+
+                def vault_cache_check():
+                    cache_context = browser.new_context(service_workers='allow')
+                    cache_page = cache_context.new_page()
+                    try:
+                        cache_page.goto(local_prefix + 'dist-site/index.html?preview=1')
+                        cache_page.locator('.app-shell').wait_for()
+                        cache_page.evaluate("""async () => {
+                            await navigator.serviceWorker.register('./sw.js',{scope:'./'});
+                            await navigator.serviceWorker.ready;
+                        }""")
+                        cache_page.wait_for_function('!!navigator.serviceWorker.controller')
+                        cache_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
+                        cache_page.locator('#vault-workspace').wait_for(state='visible')
+                        # The standalone Back link must return the Budget document, not Vault HTML.
+                        cache_page.locator('#vault-back').click()
+                        cache_page.locator('#app').wait_for(state='visible')
+                        assert cache_page.locator('#vault-app').count() == 0
+                        # Verify the two separate offline shell keys after both navigations.
+                        assert cache_page.evaluate("""async () => {
+                            const cache = await caches.open('personal-financial-v2-shell-v6');
+                            const index = await cache.match(new URL('./index.html',location.href));
+                            const vault = await cache.match(new URL('./vault.html',location.href));
+                            return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
+                        }""")
+                        cache_context.set_offline(True)
+                        cache_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
+                        cache_page.locator('#vault-workspace').wait_for(state='visible')
+                        cache_page.goto(local_prefix + 'dist-site/index.html?preview=1')
+                        cache_page.locator('.app-shell').wait_for()
+                        assert cache_page.locator('#vault-app').count() == 0
+                    finally:
+                        cache_context.close()
+
+                check_ui('real service worker keeps Budget and Vault routes separate online and offline', vault_cache_check)
 
                 results.extend(ui_results)
                 ui_context.close()
