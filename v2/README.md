@@ -30,7 +30,7 @@ The isolated CI pipeline has passed:
 - Strict server/browser TypeScript compilation.
 - Apps Script V8 bundle generation and manifest/entry-point verification.
 
-The financial UI preview is built and verified by CI as a separate artifact. Open the artifact's `index.html?preview=1` to inspect all five sections using deterministic, read-only synthetic data; this mode does not call Apps Script, Sheets or IndexedDB. The normal UI asks for a single staging password on each page load. It remembers the verified endpoint, never the password. All financial API requests require the password; the old anonymous flag must be disabled. Synthetic data only until private migration and security gates are approved.
+The financial UI preview is built and verified by CI as a separate artifact. Open the artifact's `index.html?preview=1` to inspect all five sections using deterministic, read-only synthetic data; this mode does not call Apps Script, Sheets or IndexedDB. The normal UI asks for a single staging password on each page load. It remembers the verified endpoint, never the password. All financial API requests require the password; the old anonymous flag is ignored by the new backend. Synthetic data only until private migration and security gates are approved.
 
 After every successful V2 CI run on `main`, GitHub Actions publishes the verified Apps Script bundle as copy-ready files under `v2/deploy/apps-script/Code.gs` and `v2/deploy/apps-script/appsscript.json`. No local build tools or ZIP download are required for installation.
 
@@ -60,7 +60,7 @@ A separate Drive folder and native synthetic-only workbook exist. See:
 - `docs/FINANCIAL-UI.md`
 - `docs/FINANCIAL-E2E-DEPLOYMENT-GATE.md`
 
-For the existing staging installation, do not rerun setup or acceptance on its populated workbook. Use the tested Apps Script bundle from the matching revision, preserve the existing pin and data, and remove `BUDGET_V2_PUBLIC_SYNTHETIC` from Script Properties and add `BUDGET_V2_STAGING_PASSWORD` with a unique high-entropy password of 16–256 characters. Never commit or send the password in chat. Deploy the matching frontend and backend together. The old installation guide describes the earlier authenticated version; it is not an upgrade procedure.
+For the existing staging installation, do not rerun setup or acceptance on its populated workbook. Use the tested Apps Script bundle from the matching revision, preserve the existing pin and data, and remove `BUDGET_V2_PUBLIC_SYNTHETIC` from Script Properties and add `BUDGET_V2_STAGING_PASSWORD` with a unique high-entropy password of any non-empty length. Never commit or send the password in chat. Deploy the matching frontend and backend together. The old installation guide describes the earlier authenticated version; it is not an upgrade procedure.
 
 After the Apps Script backend has been deployed and its health endpoint responds, follow [`DEPLOY-FRONTEND.md`](DEPLOY-FRONTEND.md) to publish the browser app using GitHub Pages and connect it to the `/exec` endpoint. The browser build and publication are automated by the V2 GitHub Actions workflow; no local tooling is required.
 
