@@ -19,7 +19,7 @@ const previewMode=new URLSearchParams(window.location.search).get('preview')==='
 let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
 let environment='',view='overview',editingId:string|null=null;
-let selectedCycle='',moreOpen=false;
+let selectedCycle='',moreOpen=false,trendRange=6,discRange='all',discTag:string|null=null;
 const openFolds=new Set<string>();
 let theme=localStorage.getItem('budget.v2.theme')||'';
 if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;
@@ -280,6 +280,52 @@ function renderWealth(report:ReturnType<typeof buildReport>):string{
  const block=(label:string,kind:string)=>'<section class="wx-group"><div class="wx-h"><h2>'+label+'</h2></div><div class="wx-list">'+rows.filter(a=>a.kind===kind).map(a=>'<div class="wx-k solo" style="--kc:#10b981"><div class="wx-row"><span class="wx-ic">'+icon(a.purpose==='card'?'c-card':a.kind==='asset'?'i-bank':'c-wallet')+'</span><span class="wx-m"><b>'+html(a.name)+'</b><small>'+html(a.kind)+(a.purpose==='card'?' · Credit card':'')+'</small></span><span class="wx-v"><b class="num">'+(w.unknownAccounts.includes(a.id)?'Balance unknown':fmt(balances.get(a.id)??0))+'</b></span></div></div>').join('')+'</div></section>';
  return '<div class="wx">'+hero+'<section class="wx-card"><div class="wx-h in"><h2>Conventional net worth</h2><span class="num">'+fmt(w.conventionalNetWorth)+'</span></div></section>'+block('Assets','asset')+block('Liabilities','liability')+'<section class="wx-group g-aside"><div class="wx-h"><h2>Set aside</h2><span class="num">'+fmt(report.report.budget.remaining)+'</span></div><p class="hint">Still to spend this month</p></section>'+(w.unknownAccounts.length?'<p class="hint">Some account positions are unknown. Record opening balances before treating wealth as complete.</p>':'')+'</div>';
 }
+function reportPeriod(p:ReturnType<typeof chosenPeriod>){
+ if(!model)return null;
+ const asOf=p.end<today()?p.end:p.start>today()?p.start:today();
+ const cfg=reportingConfig(model.configuration,asOf,model.cut.configSeq);
+ return reportFinance(model.journal,model.accounts,asOf,cfg.budget??{period:p,allocations:[]},cfg.policies,model.cut.journalSeq);
+}
+function renderTrend(){
+ const rows=periods().filter(p=>p.start<=today()).slice(trendRange===0?0:-trendRange).map(p=>({p,r:reportPeriod(p)!})),closed=rows.filter(x=>x.p.end<today());
+ const sum=(key:'income'|'expenditure'|'savings')=>rows.reduce((n,x)=>n+x.r.totals[key],0);
+ const income=sum('income'),spent=sum('expenditure'),saved=sum('savings');
+ const known=closed.filter(x=>!x.r.budget.unknownAllocations.length),within=known.filter(x=>x.r.totals.expenditure<=x.r.budget.knownAllocated).length;
+ const month=(p:ReturnType<typeof chosenPeriod>)=>new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(p.end+'T00:00:00Z'));
+ const best=rows.filter(x=>x.r.totals.income>0).sort((a,b)=>b.r.totals.savings-a.r.totals.savings)[0];
+ const stat=(label:string,v:string,sub:string)=>'<div class="tstat"><span class="lbl">'+label+'</span><span class="v fit">'+v+'</span><span class="sub">'+sub+'</span></div>';
+ const range='<div class="seg trange" role="group" aria-label="How far back">'+[[6,'6 months'],[12,'12 months'],[0,'All']].map(([n,l])=>'<button type="button" class="segb" data-act="t-range" data-value="'+n+'" aria-pressed="'+(trendRange===n)+'">'+l+'</button>').join('')+'</div>';
+ const hero='<section class="card thero"><div class="th-main"><span class="lbl">Saved in these '+rows.length+' months</span><span class="v fit">'+fmt(saved)+'</span><span class="sub">income '+fmt(income)+' · spent '+fmt(spent)+' · actual income less expenditure</span></div><div class="th-row">'+stat('Average spend',closed.length?fmt(closed.reduce((n,x)=>n+x.r.totals.expenditure,0)/closed.length):'—','closed cycles')+stat('Within budget',known.length?within+' of '+known.length:'—','closed cycles with known allocations')+stat('Best month',best?month(best.p):'—',best?'saved '+fmt(best.r.totals.savings):'no income yet')+'</div></section>';
+ const max=Math.max(1,...rows.flatMap(x=>[x.r.totals.income,x.r.totals.expenditure,x.r.budget.knownAllocated])),width=640,h=180,step=width/Math.max(1,rows.length),bw=Math.min(22,step/4);
+ const chart='<svg viewBox="0 0 '+width+' '+(h+26)+'" role="img" aria-label="Income and spending by cycle">'+rows.map((x,i)=>{
+ const cx=(i+.5)*step,inc=Math.max(0,x.r.totals.income)/max*(h-15),exp=Math.max(0,x.r.totals.expenditure)/max*(h-15);
+ return '<g><rect x="'+(cx-bw-2)+'" y="'+(h-inc)+'" width="'+bw+'" height="'+inc+'" rx="3" fill="var(--viz-inc)"/><rect x="'+(cx+2)+'" y="'+(h-exp)+'" width="'+bw+'" height="'+exp+'" rx="3" fill="var(--accent)"/><text x="'+cx+'" y="'+(h+16)+'" text-anchor="middle" font-size="10" fill="var(--ink-3)">'+html(month(x.p))+'</text></g>';
+ }).join('')+'</svg>';
+ const cats=[...model!.accounts.values()].filter(a=>a.kind==='expense');
+ const heat='<div class="tscroll heatwrap"><table class="heat"><thead><tr><th>Category</th>'+rows.map(x=>'<th class="n">'+html(month(x.p))+'</th>').join('')+'</tr></thead><tbody>'+cats.map(a=>'<tr><th scope="row">'+html(a.name)+'</th>'+rows.map(x=>{const row=x.r.budget.rows.find(b=>b.accountId===a.id);return '<td class="n hc '+(!row||row.allocated===null?'zero':row.unplanned?'pur':row.spent>row.allocated?'bad':'good')+'">'+(row?fmt(row.spent):'—')+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div>';
+ return range+hero+'<section class="card"><div class="sec-h"><h2>Income and spending</h2></div><div class="chart">'+chart+'</div><div class="legend"><span><i class="sw inc"></i>Income</span><span><i class="sw spent good"></i>Spent</span></div></section><section class="card"><div class="sec-h"><h2>Categories, month by month</h2></div>'+heat+'</section>';
+}
+function renderDiscretionary(){
+ if(!model)return '';
+ const p=chosenPeriod(),cfgByCycle=new Map<string,Set<string>>();
+ let rows=currentRevisions(model.journal).filter(r=>{
+  const e=r.event;if(e.kind!=='expense'&&e.kind!=='refund')return false;
+  const cycle=cycleContaining(e.date,25);
+  if(discRange==='month'&&cycle.id!==p.id)return false;
+  let ids=cfgByCycle.get(cycle.id);
+  if(!ids){const c=reportingConfig(model!.configuration,e.date,model!.cut.configSeq);ids=new Set((c.budget?.allocations??[]).filter(a=>a.unplanned).map(a=>a.accountId));cfgByCycle.set(cycle.id,ids);}
+  return ids.has(e.categoryAccount);
+ });
+ const tags=new Set(rows.map(r=>r.event.tag??''));
+ const tagBar='<div class="chips dtags">'+[null,...tags].map(t=>'<button class="chipb" type="button" data-act="d-tag" data-value="'+html(t===null?'__all':t)+'" aria-pressed="'+(discTag===t)+'">'+html(t===null?'All tags':t||'No tag')+'</button>').join('')+'</div>';
+ if(discTag!==null)rows=rows.filter(r=>(r.event.tag??'')===discTag);
+ const paid=rows.reduce((n,r)=>n+(r.event.kind==='expense'?r.event.amount:0),0),received=rows.reduce((n,r)=>n+(r.event.kind==='refund'?r.event.amount:0),0);
+ const top='<section class="card dtop"><div class="dt-main"><span class="lbl">Discretionary '+(discRange==='month'?'this cycle':'so far')+'</span><span class="v fit">'+fmt(paid-received)+'</span><span class="sub">spent outside the budget · '+rows.length+' entries</span></div><div class="dt-row"><div><span class="lbl">Paid</span><span class="v2 num">'+fmt(paid)+'</span></div><div><span class="lbl">Received</span><span class="v2 num">'+fmt(received)+'</span></div></div></section>';
+ const bar='<div class="dbar"><div class="seg"><button class="segb" data-act="d-range" data-value="all" type="button" aria-pressed="'+(discRange==='all')+'">All time</button><button class="segb" data-act="d-range" data-value="month" type="button" aria-pressed="'+(discRange==='month')+'">'+html(p.id)+'</button></div><button class="btn primary sm" data-act="add">+ Add</button></div>';
+ const groups=new Map<string,typeof rows>();for(const r of rows.sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.commitSeq-a.commitSeq)){const k=cycleContaining(r.event.date,25).id,list=groups.get(k)??[];list.push(r);groups.set(k,list);}
+ const body=[...groups].map(([k,list])=>'<div class="dgrp"><div class="dgh">'+html(k)+'</div>'+list.map(r=>'<button type="button" class="drow" data-act="edit" data-id="'+html(r.transactionId)+'"><span class="dd">'+fmtDate(r.event.date)+'</span><span class="ddesc"><span class="t1">'+html(r.event.note||eventTitle(r.event,model!.accounts))+'</span><span class="t2">'+html(r.event.tag||eventDetails(r.event,model!.accounts))+'</span></span><span class="damt num '+(r.event.kind==='refund'?'rec':'')+'">'+eventAmount(r.event)+'</span></button>').join('')+'</div>').join('');
+ return top+bar+tagBar+'<section class="card dlist"><div class="dhead"><span>Date</span><span>Description</span><span>Amount</span></div>'+(body||'<div class="empty">No discretionary spending in the selected range.</div>')+'</section><p class="hint">Unplanned categories are identified by the budget configuration for each historical cycle. Unclassified history is not guessed.</p>';
+}
 function renderSetup(report:ReturnType<typeof buildReport>):string{
  if(!model)return '';
  const expense=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived),wealth=[...model.accounts.values()].filter(a=>(a.kind==='asset'||a.kind==='liability')&&!a.archived),cards=wealth.filter(a=>a.purpose==='card');
@@ -320,7 +366,7 @@ function renderEntryDialog(){
 function renderWorkspace(){
  const report=buildReport();lastReport=report;
  const p=chosenPeriod(),days=(Date.parse(p.end)-Date.parse(p.start))/86400000+1,day=Math.floor((Date.parse(today())-Date.parse(p.start))/86400000)+1;
- const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):view==='setup'?renderSetup(report):'<section class="card empty"><h2>'+html(({notes:'Notes',read:'Reader',contacts:'Contacts',trend:'Trend',disc:'Discretionary'} as Record<string,string>)[view]||'Section')+'</h2><p>This V1 section is not connected to a V2 data service yet.</p></section>';
+ const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):view==='setup'?renderSetup(report):view==='trend'?renderTrend():view==='disc'?renderDiscretionary():'<section class="card empty"><h2>'+html(({notes:'Notes',read:'Reader',contacts:'Contacts',trend:'Trend',disc:'Discretionary'} as Record<string,string>)[view]||'Section')+'</h2><p>This V1 section is not connected to a V2 data service yet.</p></section>';
  document.body.dataset.view=view==='transactions'?'entries':view;
  root!.innerHTML=renderV1Shell({view,period:p,periods:periods(),day:day<1?'Not started':day>days?'Closed':'Day '+day+' / '+days,progress:Math.max(0,Math.min(100,day/days*100)),status:previewMode?'Synthetic preview':busy?'Synchronising':syncError||'All changes synced',preview:previewMode,busy,more:moreOpen,theme:theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),content,dialogs:renderEntryDialog()+renderBudgetDialog(report),notice:notice||syncError});
  if(view==='transactions')applyTransactionFilters();
@@ -469,6 +515,9 @@ root.addEventListener('click',event=>{
  if(action==='more'){moreOpen=!moreOpen;render();return;}
  if(action==='theme'){theme=(theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;localStorage.setItem('budget.v2.theme',theme);render();return;}
  if(action==='text-size'){textScale=textScale===1?1.15:textScale===1.15?1.3:1;document.documentElement.style.setProperty('--fsu',String(textScale));localStorage.setItem('budget.v2.textScale',String(textScale));return;}
+ if(action==='t-range'){trendRange=Number(button.dataset.value);render();return;}
+ if(action==='d-range'){discRange=button.dataset.value==='month'?'month':'all';discTag=null;render();return;}
+ if(action==='d-tag'){discTag=button.dataset.value==='__all'?null:button.dataset.value??'';render();return;}
  if(action==='money-eye'){moneyShown=!moneyShown;localStorage.setItem('budget.v2.showMoney',moneyShown?'1':'0');render();return;}
  if(action==='cyc-prev'||action==='cyc-next'){const ps=periods(),i=ps.findIndex(p=>p.id===chosenPeriod().id),p=ps[i+(action==='cyc-prev'?-1:1)];if(p){selectedCycle=p.id;render();}return;}
  if(action==='return-connection'||action==='lock'){changeConnection();return;}
