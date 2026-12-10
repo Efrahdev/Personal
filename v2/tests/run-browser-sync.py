@@ -87,6 +87,33 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 check_ui('transaction search and type filters work', transaction_check)
 
+                def entries_order_check():
+                    ui_page.locator('#transaction-kind').select_option('')
+                    ui_page.locator('#transaction-search').fill('')
+                    ui_page.locator('#fSort').select_option('added')
+                    added = ui_page.locator('.activity-row').evaluate_all("(rs)=>rs.map(r=>Number(r.dataset.added))")
+                    assert len(added)>=5 and added==sorted(added,reverse=True)
+                    ui_page.locator('#fSort').select_option('date')
+                    dates = ui_page.locator('.activity-row').evaluate_all("(rs)=>rs.map(r=>r.dataset.date)")
+                    assert dates==sorted(dates,reverse=True)
+                    ui_page.locator('#transaction-search').fill('groceries')
+                    assert ui_page.locator('.activity-row:not([hidden])').count()==1
+                    ui_page.locator('.navbar [data-view="overview"]').click()
+                    ui_page.locator('.navbar [data-view="transactions"]').click()
+                    assert ui_page.locator('#fSort').input_value()=='date'
+                    assert ui_page.locator('#transaction-search').input_value()=='groceries'
+                    assert ui_page.locator('.activity-row:not([hidden])').count()==1
+                    assert ui_page.locator('#transaction-count').inner_text()=='1 entry'
+                    assert ui_page.locator('#filtered-income').inner_text()=='₹0'
+                    assert ui_page.locator('#filtered-transfers').inner_text()=='₹0'
+                    ui_page.locator('#transaction-search').fill('no-such-synthetic-entry')
+                    assert ui_page.locator('#transaction-empty').is_visible()
+                    assert 'Clear the filters' in ui_page.locator('#transaction-empty').inner_text()
+                    ui_page.locator('#transaction-search').fill('')
+
+                check_ui('UI-017–019 original entry order, filter retention and empty state', entries_order_check)
+
+
                 def cards_check():
                     ui_page.locator('.navbar [data-view="cards"]').click()
                     body = ui_page.locator('body').inner_text()
