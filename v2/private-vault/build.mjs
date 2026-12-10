@@ -9,11 +9,7 @@ let html=readFileSync('site/vault.html','utf8')
  .replace(/<link rel="icon"[^>]*>/,'')
  .replace('<link rel="stylesheet" href="./styles.css">','<style>'+css+'</style>')
  .replace('<script defer src="./vault.js"></script>','')
- .replace('href="./index.html"','href="https://efrahdev.github.io/Personal/" target="_top"')
- .replace('<h2>Open your copied Vault</h2>','<h2>Open your private Vault</h2>')
- .replace(/<p>Select your private Vault CSV[\s\S]*?<\/label>/,'<p>Records are read directly from your private Google Sheet.</p>')
- .replace('Reopen imported Vault','Open Vault from Google Sheets')
- .replace('open this local Vault','open this private Vault');
+ .replace(/href="\.\/index\.html([^"]*)"/g,'href="https://efrahdev.github.io/Personal/$1" target="_top"');
 const js=bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 html=html.replace('</body>','<script>'+js+'</script></body>');
 if(html.includes('vault-file')||html.includes('Select your private Vault CSV')||!html.includes('getVaultCsv'))throw new Error('private Vault build invalid');
