@@ -20,7 +20,6 @@ declare const SpreadsheetApp:{getActiveSpreadsheet():{
  getSheetByName(name:string):{getLastRow():number;getRange(a1:string):{getDisplayValues():string[][]}}|null;
 }|null};
 declare const Session:{getEffectiveUser():{getEmail():string};getActiveUser():{getEmail():string}};
-declare const MailApp:{sendEmail(message:{to:string;subject:string;body:string}):void};
 declare const ContentService:{MimeType:{JSON:unknown};createTextOutput(text:string):{setMimeType(mime:unknown):unknown}};
 declare const Logger:{log(value:string):void};
 
@@ -31,7 +30,8 @@ const FORBIDDEN_HASHES=new Set([
  '6e3ecf79fd70ddd7e64de039d550a58a20b4fd29748f934cf5b056ed897a8693'
 ]);
 const TABS=['Accounts','Transactions','Ledger','ChangeLog','Operations','Config','FinancialConfig'] as const;
-const ACTOR='owner',LOGIN_TTL=10*60*1000,SESSION_TTL=30*24*60*60*1000;
+const ACTOR='owner'; // Stable internal staging actor; not an authenticated identity.
+const PUBLIC_SYNTHETIC_FLAG='BUDGET_V2_PUBLIC_SYNTHETIC';
 const props=()=>PropertiesService.getScriptProperties();
 const hex=(a:number[])=>a.map(n=>(n<0?n+256:n).toString(16).padStart(2,'0')).join('');
 const sha256=(s:string)=>hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8));
@@ -66,7 +66,7 @@ function snapshot(host:DurableHost,journalCursor:number,configCursor:number,limi
 }
 function statusPayload(){
  const c=runtimeConfig(),state=readState(createHost()),p=props();
- return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true};
+ return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true,accessMode:p.getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled'?'anonymous-synthetic':'disabled'};
 }
 
 /** Run once from the Apps Script editor opened from the synthetic staging workbook. */
@@ -104,41 +104,16 @@ export function setupBudgetV2Staging(){
 }
 export function getStagingStatus(){return statusPayload();}
 
-function newToken(){return (Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();}
-function requestLogin(email:string){
- const p=props(),owner=prop('BUDGET_V2_OWNER_EMAIL');
- if(email.trim().toLowerCase()!==owner)return {ok:true,sent:true};
- const now=Date.now(),key='BUDGET_V2_LOGIN_RATE',raw=p.getProperty(key),rate=raw?JSON.parse(raw):{count:0,windowStart:now};
- if(now-rate.windowStart>60*60*1000){rate.count=0;rate.windowStart=now;}
- if(rate.count>=5)return {ok:true,sent:true};
- rate.count++;p.setProperty(key,JSON.stringify(rate));
- const code=newToken(),codeKey='BUDGET_V2_LOGIN:'+code;
- p.setProperty(codeKey,JSON.stringify({email:owner,expiresAt:now+LOGIN_TTL}));
- try{MailApp.sendEmail({to:owner,subject:'Budget V2 staging sign-in code',body:'Your Budget V2 staging sign-in code is:\n\n'+code+'\n\nIt expires in 10 minutes.'});}
- catch{p.deleteProperty(codeKey);throw new ValidationError('login-delivery-failed');}
- return {ok:true,sent:true};
-}
-function consumeLogin(code:string){
- const p=props(),key='BUDGET_V2_LOGIN:'+code,raw=p.getProperty(key);if(!raw)throw new ValidationError('invalid-login-code');
- p.deleteProperty(key);const data=JSON.parse(raw),owner=prop('BUDGET_V2_OWNER_EMAIL');
- requireValid(data.email===owner&&Number.isSafeInteger(data.expiresAt)&&data.expiresAt>Date.now(),'expired-login-code');
- const session=newToken(),expiresAt=Date.now()+SESSION_TTL;
- p.setProperty('BUDGET_V2_SESSION:'+session,JSON.stringify({email:owner,expiresAt}));
- return {ok:true,session,expiresAt};
-}
-function authenticate(session:string){
- const p=props(),key='BUDGET_V2_SESSION:'+session,raw=p.getProperty(key);if(!raw)throw new ValidationError('signed-out');
- const data=JSON.parse(raw),owner=prop('BUDGET_V2_OWNER_EMAIL');
- if(data.email!==owner||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now()){p.deleteProperty(key);throw new ValidationError('signed-out');}
- return ACTOR;
+/** Deployment safety switch, not a caller credential. Never enable for real financial data. */
+function requirePublicSynthetic(){
+ requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled','synthetic-access-disabled');
+ runtimeConfig(); // Recheck the existing workbook pin, schema and known forbidden hashes before dispatch.
 }
 function writer(host:DurableHost){return new DurableWriter(host,a=>a===ACTOR,a=>a===ACTOR);}
 function configWriter(host:DurableHost){return new ConfigWriter(host,a=>a===ACTOR,()=>today());}
 function dispatch(req:ApiRequest):unknown{
- if(req.action==='requestLogin')return requestLogin(req.email);
- if(req.action==='consumeLogin')return consumeLogin(req.token);
- const actor=authenticate(req.session);
- if(req.action==='logout'){props().deleteProperty('BUDGET_V2_SESSION:'+req.session);return {ok:true};}
+ requirePublicSynthetic();
+ const actor=ACTOR;
  if(req.action==='health')return statusPayload();
  const host=createHost();
  switch(req.action){
