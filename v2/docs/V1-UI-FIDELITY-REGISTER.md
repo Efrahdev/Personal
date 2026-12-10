@@ -6,7 +6,7 @@
 
 - V1 historical, read-only: [Efrahdev/budget @ afdaf227](https://github.com/Efrahdev/budget/tree/afdaf2278df2c4c5fd800fea9ab4f9c031eaccdb). Main HTML blob: `5fdffb4ac49b10b30ca29c20631f5d41f5444cd3`. Reader HTML blob: `20925b145c60360bfb89548ad36dd6b85e17d6b6`. Reader JS blob: `0feb4a47d915a68b6d914f1506a3eb25e31f269d`. Contacts HTML blob: `81eba83c95137eae3a0cd5b1affe932ecb33bc7f`.
 - V2 live source baseline: [Personal @ 2f189c3e](https://github.com/Efrahdev/Personal/tree/2f189c3e586c22222159b2d4ddec832fd928f6b6/v2); live URL https://efrahdev.github.io/Personal/. This is the main revision observed at audit time, not independent verification of the bytes in every user's browser.
-- V2 candidate: [Personal @ 500d3953](https://github.com/Efrahdev/Personal/tree/500d3953c9910bec381df7b856428c5fe8458e32/v2); draft PR #7, not deployed. The previous CI run 48530549755 passed 77 financial tests and Chromium checks, generated 24 screenshot pairs, and explicitly did **not** certify visual equivalence.
+- V2 candidate: [Personal @ 74c5c534](https://github.com/Efrahdev/Personal/tree/74c5c534b813f4acae0dad0a0f1c0f2f0bc9eadc/v2); draft PR #7, not deployed. [CI run 48533026170](https://github.com/Efrahdev/Personal/actions/runs/48533026170) passed 77 financial tests and all Chromium checks, generated 24 screenshot pairs, and explicitly did **not** certify visual equivalence. The action appendix records the initial audited source revision 500d3953; newly added controls are tracked below.
 - Original main V1 inline CSS versus candidate `v2/site/v1-design.css`: exact string match. This is a source comparison; loading order, fonts, markup and events still affect rendering.
 - No V1 changes; no backend, real data, Vault files, browser storage, or production cutover touched. No private records in screenshots or this register.
 - Intentional exceptions: fixed 25th–24th cycles, V2 financial semantics and simple password, V2 data boundaries. A different label/control is allowed only where the underlying capability differs; document and approve exceptions instead of copying legacy bugs.
@@ -97,14 +97,17 @@ V1 source: `index.html 3242–3286; CSS 492–557`.
   - Live V2: Search/type.
   - Candidate: Category/payment/type/search present; original sort toggle and filter retention incomplete.
   - Acceptance: Match filter order, options, search and sort state.
+  - Latest evidence (74c5c534): Implemented both V1 sort choices and retained category/type/payment/search/sort state across rerender and navigation. Latest-added uses the original transaction's first commit sequence (not its last edit). Chromium test passed. Full visual and cross-cycle comparison remains open.
 - [ ] **UI-018 — Date grouping, daily spend, original category icon and metadata/tag styling, compact tap row, edit.**
   - Live V2: Different rows.
   - Candidate: Compact rows/daily sums/tap-to-edit implemented; exact icons and metadata hierarchy partial.
   - Acceptance: Match both sort orders and every transaction kind.
+  - Latest evidence (74c5c534): Restored contiguous date runs, original weekday/date labels, category icons and tag labels, and compact tap-to-edit rows. Both ordering modes tested. Differences in V2 transaction categories and exact metadata presentation still require visual/functional review.
 - [ ] **UI-019 — Filtered footer: count, expenditure, income, transfers; no-match state.**
   - Live V2: Count only.
   - Candidate: Totals added; exact original count/empty-state copy differs.
   - Acceptance: Verify refund and transfer signs, filter reset and daily totals.
+  - Latest evidence (74c5c534): Restored filtered footer count, daily spend totals, income and transfer totals, and context-specific empty state. Chromium verified a filtered single row, zero income/transfers, and no-result message. Refund and transfer fixture coverage remains required before full acceptance.
 - [ ] **UI-020 — Entry edit and delete from editor, historical record integrity.**
   - Live V2: Separate edit/delete buttons.
   - Candidate: Tap-to-edit and delete inside editor; validation tested synthetically.
@@ -272,6 +275,7 @@ V1 source: `index.html 7230–7869; CSS 1362–1451, 1978–1999`.
   - Live V2: Session only; owner reports working at last use.
   - Candidate: Same-tab navigation + durable file handle (permission-dependent); no cloud sync.
   - Acceptance: Do not break current working Vault; no repeated CSV selection where permission persists.
+  - Latest evidence (74c5c534): Synthetic linked-file restoration after full reload/password unlock, three same-session navigation round trips and distinct service-worker cache routes all passed again. Actual owner file/permission and live deployment verification still outstanding.
 
 ### 11 — Notes
 
@@ -493,6 +497,19 @@ JS literal actions: `appearance`, `export`, `file-fmt`, `immersive`, `lib-del`, 
 HTML/generated IDs: `addBtn`, `app`, `azBtn`, `azLabel`, `azPop`, `bar`, `cfgCC`, `chips`, `clearQ`, `detail`, `dupWarn`, `dups`, `eAvWrap`, `eEmails`, `eFav`, `eForm`, `eName`, `eNotes`, `ePhones`, `eTagNew`, `eTags`, `editor`, `fontPrev`, `fontSel`, `list`, `lockMsg`, `lockRetry`, `lockTitle`, `lockscr`, `menuBtn`, `metaText`, `micBtn`, `q`, `searchCancel`, `searchFab`, `searchRow`, `segDensity`, `segHand`, `selBtn`, `selCount`, `selbar`, `sentinel`, `settings`, `stHealth`, `stLive`, `stLog`, `stLook`, `syncBtn`, `tagAdd`, `tagAddName`, `tagMgr`, `tagsheet`, `toast`, `toastAct`, `toastText`, `tsNew`, `tsNewName`, `vcfFile`.
 
 Literal action names: `clear-filters`, `new`, `new-from-q`, `pick`, `settings`, `vcf`
+
+## Acceptance execution — 10 December 2026
+
+Candidate revision: `74c5c534b813f4acae0dad0a0f1c0f2f0bc9eadc`. Code changes `9d058c6`; browser regression changes `74c5c534`. Evidence: [successful run 48533026170](https://github.com/Efrahdev/Personal/actions/runs/48533026170), financial job 149105116313, synthetic screenshot artifact 16400511144. Deployment job skipped.
+
+- **Financial regression:** 77 passed, 0 failed.
+- **Browser regression:** all checks passed, including UI-017–019 ordering, retained filters and empty state, preview no external requests, Vault navigation and refresh/password-unlock, and separate online/offline cached shell routes.
+- **Visual comparison:** 24 pairs generated for eight screens at 1440×1000 light, 390×844 light and 390×844 dark. These are synthetic fixtures, not live data or full UI-state coverage. Desktop contact sheet reviewed; original fonts blocked in both. Setup's primary selector targets an inner closed row and produced no primary box in either version. That is a measurement gap, not a pass.
+- **Measured primary geometry:** desktop Overview 1112×123 in both; Wealth 1112×261 in both; Cards 1112×311 in both. Mobile Overview 358×181 in both, Wealth 358×331 in both, Cards 358×580 V1 versus 358×598 V2. Entries first day group 898×91 versus 898×94 desktop and 356×109 in both mobile themes. Synthetic preview banner accounts for a substantial vertical offset (49px desktop, 33px mobile across several screens); no inference of equivalence from equal dimensions.
+- **Visible unresolved differences:** Overview breakdown counts/bank row and saved display, Entries ordering/content mapping, Wealth FD tab and detailed history, Card bill controls/limit and bridge, Setup missing sections, Trend chart/metric basis, Discretionary classification and tags, Notes placeholder. Reader, Contacts, Vault and dialog screenshots are not included in the 24-pair artifact. 320px and desktop dark still absent from visual comparison. Do not mark any row fully accepted on this evidence.
+- **Current acceptance:** 64/64 feature rows retain open status; 3 entry rows have additional passing functional evidence; Vault regression reconfirmed. The 139 action names are inventoried, not verified as equivalent. Original CSS equality is verified, but exact font rendering and gesture coverage are not. No full visual fidelity percentage can be justified.
+
+The next implementation work must address the actual open feature rows, not replace them with placeholders or reduce the acceptance standard. Resolve missing application surfaces and unsupported domain workflows before release. User action is not needed for this source-only checkpoint.
 
 ## Release gate
 
