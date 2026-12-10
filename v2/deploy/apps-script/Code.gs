@@ -188,14 +188,14 @@ var BudgetV2 = (() => {
   }
   function assertBalanced(lines) {
     requireValid(lines.length >= 2, "missing-postings");
-    let net = 0n;
+    let net = BigInt(0);
     for (const line of lines) {
       identifier(line.accountId);
       integer(line.amount, 1);
       requireValid(line.side === "debit" || line.side === "credit", "invalid-side");
-      net += BigInt(line.amount) * (line.side === "debit" ? 1n : -1n);
+      net += BigInt(line.amount) * (line.side === "debit" ? BigInt(1) : -BigInt(1));
     }
-    requireValid(net === 0n, "unbalanced-journal");
+    requireValid(net === BigInt(0), "unbalanced-journal");
   }
   function activeAsOf(history, asOf, cutoff = Number.MAX_SAFE_INTEGER) {
     calendarDate(asOf);
@@ -228,7 +228,7 @@ var BudgetV2 = (() => {
         const actual = r.lines[i];
         return actual && actual.accountId === l.accountId && actual.side === l.side && actual.amount === l.amount;
       }), "posting-mismatch");
-      for (const l of r.lines) totals.set(l.accountId, (totals.get(l.accountId) ?? 0n) + BigInt(l.amount) * (l.side === "debit" ? 1n : -1n));
+      for (const l of r.lines) totals.set(l.accountId, (totals.get(l.accountId) ?? BigInt(0)) + BigInt(l.amount) * (l.side === "debit" ? BigInt(1) : -BigInt(1)));
     }
     return new Map([...totals].map(([id, value]) => {
       requireValid(value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= -BigInt(Number.MAX_SAFE_INTEGER), "balance-overflow");
@@ -262,7 +262,7 @@ var BudgetV2 = (() => {
       const e = r.event, id = r.event.linkedTxnId, p = latest.get(id);
       requireValid(p?.status === "active" && p.event.kind === "expense", "unknown-refund-purchase");
       requireValid(e.categoryAccount === p.event.categoryAccount && e.fundingAccount === p.event.fundingAccount && e.date >= p.event.date, "refund-purchase-mismatch");
-      const sum = (sums.get(id) ?? 0n) + BigInt(e.amount);
+      const sum = (sums.get(id) ?? BigInt(0)) + BigInt(e.amount);
       requireValid(sum <= BigInt(p.event.amount), "refund-exceeds-purchase");
       sums.set(id, sum);
     }
@@ -466,7 +466,7 @@ var BudgetV2 = (() => {
     return paise(Number(value));
   }
   function accumulate(map, id, n) {
-    map.set(id, (map.get(id) ?? 0n) + n);
+    map.set(id, (map.get(id) ?? BigInt(0)) + n);
   }
   function narrow(map) {
     return new Map([...map].map(([id, v]) => [id, checkedPaise(v)]));
@@ -480,14 +480,14 @@ var BudgetV2 = (() => {
     calendarDate(period.end);
     requireValid(period.start <= asOf && asOf <= period.end, "as-of-outside-budget-period");
     const expense = /* @__PURE__ */ new Map(), income = /* @__PURE__ */ new Map(), balances = /* @__PURE__ */ new Map();
-    let transfers = 0n;
+    let transfers = BigInt(0);
     for (const r of activeAsOf(history, asOf, cutoff)) {
       const expected = post(r.event, accounts, true);
       requireValid(expected.length === r.lines.length && expected.every((l, i) => {
         const a = r.lines[i];
         return a && a.accountId === l.accountId && a.side === l.side && a.amount === l.amount;
       }), "posting-mismatch");
-      for (const l of r.lines) accumulate(balances, l.accountId, BigInt(l.amount) * (l.side === "debit" ? 1n : -1n));
+      for (const l of r.lines) accumulate(balances, l.accountId, BigInt(l.amount) * (l.side === "debit" ? BigInt(1) : -BigInt(1)));
       const e = r.event;
       if (e.date < period.start) continue;
       const amount = BigInt(e.amount);
@@ -518,10 +518,10 @@ var BudgetV2 = (() => {
       requireValid(!a.unplanned || a.amount === 0, "unplanned-budget-must-be-zero");
       allocations.set(a.accountId, a);
     }
-    const rows = [], unknownAllocations = [], groups = /* @__PURE__ */ new Map([["Fixed", 0n], ["Variable", 0n], ["Discretionary", 0n], ["Sinking", 0n], ["Unclassified", 0n]]);
-    let spent = 0n, earned = 0n, knownAllocated = 0n, knownRemaining = 0n;
+    const rows = [], unknownAllocations = [], groups = /* @__PURE__ */ new Map([["Fixed", BigInt(0)], ["Variable", BigInt(0)], ["Discretionary", BigInt(0)], ["Sinking", BigInt(0)], ["Unclassified", BigInt(0)]]);
+    let spent = BigInt(0), earned = BigInt(0), knownAllocated = BigInt(0), knownRemaining = BigInt(0);
     for (const id of new Set([...accounts.values()].filter((a) => a.kind === "expense" && !a.archived).map((a) => a.id).concat([...allocations.keys()], [...expense.keys()]))) {
-      const a = allocations.get(id), net = expense.get(id) ?? 0n;
+      const a = allocations.get(id), net = expense.get(id) ?? BigInt(0);
       spent += net;
       accumulate(groups, a?.group ?? "Unclassified", net);
       const allocation = a?.amount ?? null;
@@ -530,7 +530,7 @@ var BudgetV2 = (() => {
       else {
         const cap = BigInt(allocation);
         knownAllocated += cap;
-        remaining = cap > 0n && cap - net > 0n ? cap - net : 0n;
+        remaining = cap > BigInt(0) && cap - net > BigInt(0) ? cap - net : BigInt(0);
         knownRemaining += remaining;
       }
       rows.push({ accountId: id, group: a?.group ?? "Unclassified", unplanned: a?.unplanned ?? null, allocated: allocation, spent: checkedPaise(net), remaining: remaining === null ? null : checkedPaise(remaining) });
@@ -551,11 +551,11 @@ var BudgetV2 = (() => {
       policy.set(p.accountId, p);
     }
     const unknownAccounts = [], unresolvedClearing = [];
-    let liquidAssets = 0n, nonLiquidAssets = 0n, liabilities = 0n, cardCredit = 0n;
+    let liquidAssets = BigInt(0), nonLiquidAssets = BigInt(0), liabilities = BigInt(0), cardCredit = BigInt(0);
     for (const a of accounts.values()) {
-      const value = balances.get(a.id) ?? 0n;
+      const value = balances.get(a.id) ?? BigInt(0);
       if (a.kind === "clearing") {
-        if (value !== 0n) unresolvedClearing.push(a.id);
+        if (value !== BigInt(0)) unresolvedClearing.push(a.id);
         continue;
       }
       if (a.kind !== "asset" && a.kind !== "liability") continue;
@@ -565,7 +565,7 @@ var BudgetV2 = (() => {
         unknownAccounts.push(a.id);
         continue;
       }
-      if (value < 0n) liabilities -= value;
+      if (value < BigInt(0)) liabilities -= value;
       else if (a.purpose === "card") cardCredit += value;
       else if (p.liquid) liquidAssets += value;
       else nonLiquidAssets += value;
@@ -943,16 +943,16 @@ var BudgetV2 = (() => {
   }
   function allocate(windows, movements, date2) {
     const billed = /* @__PURE__ */ new Map();
-    let pool = 0n;
+    let pool = BigInt(0);
     for (const m of movements) if (m.date <= date2) {
       if (m.statementId === null) pool -= m.amount;
-      else billed.set(m.statementId, (billed.get(m.statementId) ?? 0n) + m.amount);
+      else billed.set(m.statementId, (billed.get(m.statementId) ?? BigInt(0)) + m.amount);
     }
-    for (const amount of billed.values()) if (amount < 0n) pool -= amount;
+    for (const amount of billed.values()) if (amount < BigInt(0)) pool -= amount;
     const rows = windows.map((w) => {
-      const amount = billed.get(w.id) ?? 0n, paid = amount > 0n ? pool < amount ? pool : amount : 0n;
+      const amount = billed.get(w.id) ?? BigInt(0), paid = amount > BigInt(0) ? pool < amount ? pool : amount : BigInt(0);
       pool -= paid;
-      return { window: w, billed: amount, paid, left: amount > 0n ? amount - paid : 0n };
+      return { window: w, billed: amount, paid, left: amount > BigInt(0) ? amount - paid : BigInt(0) };
     });
     return { rows, credit: pool };
   }
@@ -980,7 +980,7 @@ var BudgetV2 = (() => {
       assigned.set(a.transactionId, a.statementId);
     }
     const movements = [];
-    let debt = 0n;
+    let debt = BigInt(0);
     for (const r of activeAsOf(history, asOf, cutoff)) {
       const expected = post(r.event, accounts, true);
       requireValid(expected.length === r.lines.length && expected.every((l, i) => {
@@ -989,12 +989,12 @@ var BudgetV2 = (() => {
       }), "posting-mismatch");
       const line = r.lines.find((l) => l.accountId === cardId);
       if (!line) continue;
-      const amount = BigInt(line.amount) * (line.side === "credit" ? 1n : -1n);
+      const amount = BigInt(line.amount) * (line.side === "credit" ? BigInt(1) : -BigInt(1));
       debt += amount;
       const e = r.event;
       let statementId = null, adjustment = false;
       if (e.kind === "card-payment") {
-        requireValid(amount < 0n && !assigned.has(e.id), "invalid-card-payment");
+        requireValid(amount < BigInt(0) && !assigned.has(e.id), "invalid-card-payment");
       } else if (e.kind === "expense" || e.kind === "refund") {
         requireValid(!assigned.has(e.id), "unexpected-statement-assignment");
         const w = ordered.find((w2) => w2.start <= e.date && e.date <= w2.statementDate);
@@ -1009,21 +1009,21 @@ var BudgetV2 = (() => {
       movements.push({ date: e.date, amount, statementId, adjustment });
     }
     const current = allocate(ordered, movements, asOf);
-    let dueNow = 0n, upcoming = 0n;
-    const rows = current.rows.filter((r) => r.window.start <= asOf || r.billed !== 0n).map((r) => {
+    let dueNow = BigInt(0), upcoming = BigInt(0);
+    const rows = current.rows.filter((r) => r.window.start <= asOf || r.billed !== BigInt(0)).map((r) => {
       const w = r.window, closed = w.statementDate < asOf;
       if (closed) dueNow += r.left;
       else upcoming += r.left;
       let onTime = null;
-      if (closed && r.billed > 0n && r.left === 0n) {
+      if (closed && r.billed > BigInt(0) && r.left === BigInt(0)) {
         const deadline = w.dueDate < asOf ? w.dueDate : asOf;
         const lateAdjustment = movements.some((m) => m.adjustment && m.date > deadline && m.statementId !== null && byId.get(m.statementId).statementDate <= w.statementDate);
         if (!lateAdjustment) {
           const then = allocate(ordered, movements, deadline).rows.find((x) => x.window.id === w.id);
-          onTime = then.left === 0n && then.billed === r.billed;
+          onTime = then.left === BigInt(0) && then.billed === r.billed;
         }
       }
-      const status = !closed ? "upcoming" : r.billed <= 0n ? "nothing-to-pay" : r.left === 0n ? onTime === null ? "paid-timing-unknown" : onTime ? "paid" : "paid-late" : w.dueDate < asOf ? "overdue" : w.dueDate === asOf ? "due-today" : "outstanding";
+      const status = !closed ? "upcoming" : r.billed <= BigInt(0) ? "nothing-to-pay" : r.left === BigInt(0) ? onTime === null ? "paid-timing-unknown" : onTime ? "paid" : "paid-late" : w.dueDate < asOf ? "overdue" : w.dueDate === asOf ? "due-today" : "outstanding";
       return { ...w, billed: checkedPaise(r.billed), paid: checkedPaise(r.paid), outstanding: checkedPaise(r.left), closed, onTime, status };
     });
     requireValid(dueNow + upcoming - current.credit === debt, "card-ledger-mismatch");
