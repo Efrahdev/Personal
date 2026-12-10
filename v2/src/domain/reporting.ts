@@ -8,7 +8,7 @@ const max=BigInt(Number.MAX_SAFE_INTEGER);
 export function checkedPaise(value:bigint):Paise {
   requireValid(value>=-max && value<=max,'report-overflow');return paise(Number(value));
 }
-function accumulate(map:Map<string,bigint>,id:string,n:bigint):void {map.set(id,(map.get(id)??0n)+n);}
+function accumulate(map:Map<string,bigint>,id:string,n:bigint):void {map.set(id,(map.get(id)??BigInt(0))+n);}
 function narrow(map:ReadonlyMap<string,bigint>):ReadonlyMap<string,Paise>{return new Map([...map].map(([id,v])=>[id,checkedPaise(v)]));}
 export interface BudgetPeriod { readonly id:string;readonly start:CalendarDate;readonly end:CalendarDate; }
 const date=(y:number,m:number,d:number)=>calendarDate(`${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`);
@@ -30,23 +30,23 @@ export interface WealthPolicy {readonly accountId:string;readonly counted:boolea
 export function reportFinance(history:readonly JournalRevision[],accounts:ReadonlyMap<string,Account>,asOf:CalendarDate,budget:AllocationSnapshot,policies:readonly WealthPolicy[],cutoff=Number.MAX_SAFE_INTEGER){
   calendarDate(asOf);integer(cutoff,0);const period=budget.period;identifier(period.id);calendarDate(period.start);calendarDate(period.end);
   requireValid(period.start<=asOf&&asOf<=period.end,'as-of-outside-budget-period');
-  const expense=new Map<string,bigint>(),income=new Map<string,bigint>(),balances=new Map<string,bigint>();let transfers=0n;
+  const expense=new Map<string,bigint>(),income=new Map<string,bigint>(),balances=new Map<string,bigint>();let transfers=BigInt(0);
   for(const r of activeAsOf(history,asOf,cutoff)){
     const expected=post(r.event,accounts,true);requireValid(expected.length===r.lines.length&&expected.every((l,i)=>{const a=r.lines[i];return a&&a.accountId===l.accountId&&a.side===l.side&&a.amount===l.amount;}),'posting-mismatch');
-    for(const l of r.lines)accumulate(balances,l.accountId,BigInt(l.amount)*(l.side==='debit'?1n:-1n));
+    for(const l of r.lines)accumulate(balances,l.accountId,BigInt(l.amount)*(l.side==='debit'?BigInt(1):-BigInt(1)));
     const e=r.event;if(e.date<period.start)continue;
     const amount=BigInt(e.amount);
     switch(e.kind){case 'expense':accumulate(expense,e.categoryAccount,amount);break;case 'refund':accumulate(expense,e.categoryAccount,-amount);break;case 'income':accumulate(income,e.categoryAccount,amount);break;case 'transfer':case 'card-payment':transfers+=amount;break;case 'reconciliation':break;}
   }
   const allocations=new Map<string,Allocation>();
   for(const a of budget.allocations){identifier(a.accountId);requireValid(accounts.get(a.accountId)?.kind==='expense'&&!allocations.has(a.accountId),'invalid-allocation-account');requireValid(['Fixed','Variable','Discretionary','Sinking'].includes(a.group)&&typeof a.unplanned==='boolean','invalid-allocation');if(a.amount!==null)integer(a.amount,0);requireValid(!a.unplanned||a.amount===0,'unplanned-budget-must-be-zero');allocations.set(a.accountId,a);}
-  const rows=[],unknownAllocations:string[]=[],groups=new Map<string,bigint>([['Fixed',0n],['Variable',0n],['Discretionary',0n],['Sinking',0n],['Unclassified',0n]]);
-  let spent=0n,earned=0n,knownAllocated=0n,knownRemaining=0n;
+  const rows=[],unknownAllocations:string[]=[],groups=new Map<string,bigint>([['Fixed',BigInt(0)],['Variable',BigInt(0)],['Discretionary',BigInt(0)],['Sinking',BigInt(0)],['Unclassified',BigInt(0)]]);
+  let spent=BigInt(0),earned=BigInt(0),knownAllocated=BigInt(0),knownRemaining=BigInt(0);
   // Archived categories with historical spending still participate. Missing historical allocation is not inferred.
   for(const id of new Set([...accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>a.id).concat([...allocations.keys()],[...expense.keys()]))){
-    const a=allocations.get(id),net=expense.get(id)??0n;spent+=net;accumulate(groups,a?.group??'Unclassified',net);
+    const a=allocations.get(id),net=expense.get(id)??BigInt(0);spent+=net;accumulate(groups,a?.group??'Unclassified',net);
     const allocation=a?.amount??null;let remaining:bigint|null=null;
-    if(allocation===null)unknownAllocations.push(id);else{const cap=BigInt(allocation);knownAllocated+=cap;remaining=cap>0n&&cap-net>0n?cap-net:0n;knownRemaining+=remaining;}
+    if(allocation===null)unknownAllocations.push(id);else{const cap=BigInt(allocation);knownAllocated+=cap;remaining=cap>BigInt(0)&&cap-net>BigInt(0)?cap-net:BigInt(0);knownRemaining+=remaining;}
     rows.push({accountId:id,group:a?.group??'Unclassified',unplanned:a?.unplanned??null,allocated:allocation,spent:checkedPaise(net),remaining:remaining===null?null:checkedPaise(remaining)});
   }
   for(const v of income.values())earned+=v;
@@ -59,12 +59,12 @@ export function reportFinance(history:readonly JournalRevision[],accounts:Readon
 function wealthFromBalances(accounts:ReadonlyMap<string,Account>,balances:ReadonlyMap<string,bigint>,asOf:CalendarDate,policies:readonly WealthPolicy[],reserved:bigint|null){
   const policy=new Map<string,WealthPolicy>();
   for(const p of policies){const a=accounts.get(identifier(p.accountId));requireValid(a&&(a.kind==='asset'||a.kind==='liability')&&!policy.has(p.accountId)&&typeof p.counted==='boolean'&&typeof p.liquid==='boolean','invalid-wealth-policy');if(p.knownFrom!==null)calendarDate(p.knownFrom);policy.set(p.accountId,p);}
-  const unknownAccounts:string[]=[],unresolvedClearing:string[]=[];let liquidAssets=0n,nonLiquidAssets=0n,liabilities=0n,cardCredit=0n;
+  const unknownAccounts:string[]=[],unresolvedClearing:string[]=[];let liquidAssets=BigInt(0),nonLiquidAssets=BigInt(0),liabilities=BigInt(0),cardCredit=BigInt(0);
   for(const a of accounts.values()){
-    const value=balances.get(a.id)??0n;if(a.kind==='clearing'){if(value!==0n)unresolvedClearing.push(a.id);continue;}if(a.kind!=='asset'&&a.kind!=='liability')continue;
+    const value=balances.get(a.id)??BigInt(0);if(a.kind==='clearing'){if(value!==BigInt(0))unresolvedClearing.push(a.id);continue;}if(a.kind!=='asset'&&a.kind!=='liability')continue;
     const p=policy.get(a.id);if(p?.counted===false)continue;
     if(!p||p.knownFrom===null||p.knownFrom>asOf){unknownAccounts.push(a.id);continue;}
-    if(value<0n)liabilities-=value;else if(a.purpose==='card')cardCredit+=value;else if(p.liquid)liquidAssets+=value;else nonLiquidAssets+=value;
+    if(value<BigInt(0))liabilities-=value;else if(a.purpose==='card')cardCredit+=value;else if(p.liquid)liquidAssets+=value;else nonLiquidAssets+=value;
   }
   const netDebt=liabilities-cardCredit,knownNetWorth=liquidAssets+nonLiquidAssets-netDebt,complete=unknownAccounts.length===0&&unresolvedClearing.length===0;
   const available=complete&&reserved!==null?liquidAssets-netDebt-reserved:null;
