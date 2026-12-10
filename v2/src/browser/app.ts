@@ -1,3 +1,4 @@
+import { renderV1Shell, folded, icon } from './v1-shell.js';
 import { BudgetApi, ApiError } from './api.js';
 import { FinancialReplica, type ReplicaModel } from './financial-replica.js';
 import { parseINR } from '../domain/money.js';
@@ -17,6 +18,12 @@ const previewMode=new URLSearchParams(window.location.search).get('preview')==='
 let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
 let environment='',view='overview',editingId:string|null=null;
+let selectedCycle='',moreOpen=false;
+const openFolds=new Set<string>();
+let theme=localStorage.getItem('budget.v2.theme')||'';
+if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;
+let textScale=Number(localStorage.getItem('budget.v2.textScale')||1);if(![1,1.15,1.3].includes(textScale))textScale=1;document.documentElement.style.setProperty('--fsu',String(textScale));
+let moneyShown=localStorage.getItem('budget.v2.showMoney')==='1';
 let connecting=false,busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined,startupStage='Starting Budget V2';
 let lastReport:ReturnType<typeof buildReport>|null=null;
 
@@ -61,9 +68,17 @@ function eventAmount(e:FinancialEvent):string{
 }
 function eventTone(e:FinancialEvent):string{return e.kind==='income'||e.kind==='refund'?'positive':e.kind==='expense'?'negative':'neutral';}
 function eventKind(e:FinancialEvent):string{return ({expense:'Expense',refund:'Refund',income:'Income',transfer:'Transfer','card-payment':'Card payment',reconciliation:'Reconciliation'} as const)[e.kind];}
+function periods(){
+ const current=cycleContaining(today(),25),items=new Map([[current.id,current]]);
+ if(model){for(const r of currentRevisions(model.journal)){const p=cycleContaining(r.event.date,25);items.set(p.id,p);}
+ for(const c of model.configuration){const v=c.command.value;if(v.kind==='budget')items.set(v.snapshot.period.id,v.snapshot.period);}}
+ return [...items.values()].sort((a,b)=>a.id.localeCompare(b.id));
+}
+function chosenPeriod(){const ps=periods();return ps.find(p=>p.id===selectedCycle)??cycleContaining(today(),25);}
+function chosenDate(){const p=chosenPeriod(),now=today();return p.end<now?p.end:p.start>now?p.start:now;}
 function buildReport(){
  if(!model)return null;
- const asOf=today(),config=reportingConfig(model.configuration,asOf,model.cut.configSeq);
+ const asOf=chosenDate(),config=reportingConfig(model.configuration,asOf,model.cut.configSeq);
  const cards=[...model.accounts.values()].filter(a=>a.kind==='liability'&&a.purpose==='card'&&!a.archived);
  const cardReports=cards.map(card=>{
   const cfg=cardConfig(model!.configuration,card.id,model!.cut.configSeq);
@@ -72,7 +87,7 @@ function buildReport(){
  });
  if(!config.budget)return {kind:'unconfigured' as const,asOf,config,cardReports};
  const report=reportFinance(model.journal,model.accounts,asOf,config.budget,config.policies,model.cut.journalSeq);
- return {kind:'ready' as const,asOf,config,report,cardReports,transactions:currentRevisions(model.journal).sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.commitSeq-a.commitSeq)};
+ return {kind:'ready' as const,asOf,config,report,cardReports,transactions:currentRevisions(model.journal).filter(r=>r.event.date>=config.budget!.period.start&&r.event.date<=config.budget!.period.end).sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.commitSeq-a.commitSeq)};
 }
 function navButton(key:string,label:string,icon:string){
  return '<button type="button" class="nav-item '+(view===key?'active':'')+'" data-view="'+key+'" '+(view===key?'aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+icon+'</span><span>'+label+'</span></button>';
@@ -137,22 +152,28 @@ function renderActivity(rows:readonly Extract<JournalRevision,{status:'active'}>
  }).join('')||'<p class="empty-state">No transactions yet. Add your first entry to begin.</p>';
 }
 function renderOverview(report:ReturnType<typeof buildReport>):string{
- if(!report)return '<div class="empty-state">No financial snapshot is available yet.</div>';
- if(report.kind==='unconfigured')return '<section class="setup-callout"><div class="eyebrow">FIRST-TIME SETUP</div><h2>Your first budget cycle is not configured.</h2><p>V2 will use the established 25th-to-24th household cycle. Set category allocations before the tracker calculates remaining budget or budget-adjusted wealth.</p><button class="primary" data-act="open-budget">Configure this cycle</button></section>';
- const r=report.report,w=r.wealth,b=r.budget;
+ if(!report)return '<section class="card empty">No financial snapshot is available yet.</section>';
+ if(report.kind==='unconfigured')return '<section class="card empty"><h2>Your budget for this cycle is not configured.</h2><p>Set category allocations for the fixed 25th-to-24th cycle.</p><button class="btn primary" data-act="open-budget">Configure this cycle</button></section>';
+ const r=report.report,w=r.wealth,b=r.budget,p=chosenPeriod();
+ const elapsed=Math.max(0,Math.min(1,(Date.parse(report.asOf)-Date.parse(p.start)+86400000)/(Date.parse(p.end)-Date.parse(p.start)+86400000)));
+ const budget=b.remaining===null?null:b.knownAllocated,left=b.remaining,spent=r.totals.expenditure,saved=r.totals.savings;
+ const tone=budget!==null&&spent>budget?'bad':budget!==null&&budget>0&&spent/budget>elapsed?'warn':'good';
+ const width=budget===null?0:budget>0?Math.max(0,Math.min(100,spent/budget*100)):spent>0?100:0;
+ const m=(n:number|null)=>n===null?'—':moneyShown?fmt(n):'₹XXX';
+ const cell=(label:string,value:string,t='')=>'<div class="ovb-c"><span class="ovb-cl">'+label+'</span><span class="ovb-cv num '+t+'">'+value+'</span></div>';
+ const summary='<section class="card ovb"><div class="ovb-top"><span class="ovb-eye">'+html(p.id)+'</span><span class="ovb-day">'+(p.end<today()?'Closed':'Day '+Math.max(1,Math.round(elapsed*((Date.parse(p.end)-Date.parse(p.start))/86400000+1))))+'</span></div><div class="ovb-meter"><i class="'+tone+'" style="width:'+width+'%"></i><b class="pace" style="left:'+(elapsed*100)+'%"></b></div><div class="ovb-grid">'+cell('Budget',m(budget))+cell('Spent',m(spent),tone)+cell(left!==null&&left<0?'Over':'Left',m(left===null?null:Math.abs(left)),left!==null&&left<0?'neg':'pos')+cell('Income',m(r.totals.income))+cell('Saved',m(saved),saved<0?'neg':'pos')+cell('Saved %',moneyShown&&r.totals.income>0?(saved/r.totals.income*100).toFixed(1)+'%':'—')+'</div></section>';
+ const fig=(l:string,v:number|null,sub='')=>'<span class="ovw-f"><span class="ovw-fl">'+l+'</span><b class="num">'+m(v)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span>';
+ const wealth='<div class="ovw"><button class="ovw-hit" type="button" data-view="wealth" aria-label="Open Wealth"></button><span class="ovw-ic">'+icon('i-wealth')+'</span><span class="ovw-m"><span class="ovw-l">Net worth</span><b class="ovw-v num">'+m(w.ownerNetWorth)+'</b></span><span class="ovw-acts"><button class="ovw-eye" data-act="money-eye" type="button" aria-pressed="'+moneyShown+'" aria-label="'+(moneyShown?'Hide amounts':'Show amounts')+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3.1"/>'+(!moneyShown?'<path d="M4 4l16 16"/>':'')+'</svg></button><span class="ovw-go">'+icon('i-right')+'</span></span><span class="ovw-figs">'+fig('Liquid money',w.availableLiquid)+fig('Liabilities',-w.netLiabilities)+fig('Gross assets',w.liquidAssets+w.nonLiquidAssets)+'</span></div>';
+ const tiles=b.rows.map(row=>{
+  const n=row.spent,a=row.allocated,cl=row.unplanned?'pur':a===null?'none':n>a?'bad':a>0&&n/a>elapsed?'warn':'good',ratio=row.unplanned?100:a&&a>0?Math.max(0,Math.min(100,n/a*100)):n>0?100:0;
+  const note=row.unplanned?'no budget · extra spending':a===null?'Allocation unknown':m(a)+' · '+m(row.remaining)+' left';
+  return '<div class="htile"><div class="hn"><span class="eav">'+icon('c-wallet')+'</span><span>'+html(accountName(row.accountId,model!.accounts))+'</span></div><div class="ha num fit">'+m(n)+'</div><div class="hb"><i class="'+cl+'" style="width:'+ratio+'%"></i></div><div class="hs '+cl+'"><span>'+note+'</span></div></div>';
+ }).join('');
  const billed=report.cardReports.reduce((sum,c)=>sum+(c.report?.dueNow??0),0);
- const overdue=report.cardReports.reduce((sum,c)=>sum+(c.report?.statements.filter(s=>s.status==='overdue').reduce((n,s)=>n+s.outstanding,0)??0),0);
- const dueToday=report.cardReports.reduce((sum,c)=>sum+(c.report?.statements.filter(s=>s.status==='due-today').reduce((n,s)=>n+s.outstanding,0)??0),0);
- const upcoming=report.cardReports.reduce((sum,c)=>sum+(c.report?.upcoming??0),0);
- const remaining=b.remaining,hero=w.availableLiquid===null?'Not fully reconciled':fmt(w.availableLiquid);
- const budgetSub=remaining===null?'Some category allocations are unknown':fmt(b.knownAllocated)+' allocated across categories';
- const groups:[string,number][]=[['Fixed',b.groups.get('Fixed')??0],['Variable',b.groups.get('Variable')??0],['Discretionary',b.groups.get('Discretionary')??0],['Sinking',b.groups.get('Sinking')??0]];
- const unclassified=b.groups.get('Unclassified')??0;if(unclassified)groups.push(['Unclassified',unclassified]);
- return '<section class="wealth-hero"><div><div class="eyebrow light">AVAILABLE LIQUID MONEY</div><div class="hero-number">'+hero+'</div><p>Liquid assets − liabilities − remaining budget</p></div><div class="hero-side"><span>Owner-defined net worth</span><strong>'+fmt(w.ownerNetWorth)+'</strong><span>Conventional net worth</span><strong>'+fmt(w.conventionalNetWorth)+'</strong></div></section>'+
- '<div class="metric-grid">'+renderMetric('Income',fmt(r.totals.income),'This budget cycle','positive')+renderMetric('Expenditure',fmt(r.totals.expenditure),'Net of refunds','negative')+renderMetric('Savings',fmt(r.totals.savings),'Income less expenditure','')+renderMetric('Still to spend',fmt(remaining),budgetSub,'')+'</div>'+
- '<div class="dashboard-grid"><section class="panel"><div class="panel-head"><div><div class="eyebrow">CATEGORY CONTROL</div><h2>Budget remaining</h2></div><button class="text-button" data-act="open-budget">Edit budget</button></div><div class="budget-list">'+renderBudgetRows(report)+'</div><div class="group-strip-label">NET SPEND BY GROUP</div><div class="group-strip">'+groups.map(([g,v])=>'<div><span>'+g+'</span><strong>'+fmt(Number(v))+'</strong></div>').join('')+'</div></section>'+
- '<section class="panel"><div class="panel-head"><div><div class="eyebrow">CREDIT OBLIGATIONS</div><h2>Card position</h2></div><button class="text-button" data-view="cards">View cards</button></div><div class="card-stat"><span>Billed outstanding</span><strong>'+fmt(billed)+'</strong></div><div class="card-stat"><span>Past due</span><strong class="'+(overdue>0?'negative':'')+'">'+fmt(overdue)+'</strong></div><div class="card-stat"><span>Due today</span><strong>'+fmt(dueToday)+'</strong></div><div class="card-stat"><span>Upcoming statements</span><strong>'+fmt(upcoming)+'</strong></div>'+report.cardReports.map(c=>'<div class="mini-card"><span>'+html(c.account.name)+'</span><strong>'+(c.report?fmt(c.report.owed):c.error?'Needs statement setup':'Not configured')+'</strong></div>').join('')+'</section></div>'+
- '<section class="panel"><div class="panel-head"><div><div class="eyebrow">LATEST ACTIVITY</div><h2>Recent transactions</h2></div><button class="text-button" data-view="transactions">All transactions</button></div><div class="activity-list">'+renderActivity(report.transactions,6)+'</div></section>';
+ const cards=report.cardReports.map(c=>'<div class="account-row"><span>'+html(c.account.name)+'</span><strong>'+m(c.report?.owed??null)+'</strong></div>').join('');
+ const accounts=[...model!.accounts.values()].filter(a=>a.kind==='asset').map(a=>'<div class="account-row"><span>'+html(a.name)+'</span><strong>'+m(w.unknownAccounts.includes(a.id)?null:r.balances.get(a.id)??0)+'</strong></div>').join('');
+ const fold=(key:string,label:string,value:string,body:string)=>folded(key,label,value,body,openFolds.has(key));
+ return summary+wealth+'<div class="wx ov-wx">'+fold('spend','Spending',b.rows.length+' categories','<div class="hgrid">'+tiles+'</div><button class="btn sm" data-act="open-budget">Edit budget</button>')+fold('net','After bills &amp; budget',m(w.availableLiquid),'<p>Available liquid money after liabilities and remaining budget.</p><span>Owner-defined net worth '+m(w.ownerNetWorth)+'</span><br><span>Conventional net worth '+m(w.conventionalNetWorth)+'</span>')+fold('left','Budget remaining',m(left),'<p>Still to spend: '+m(left)+'</p>')+fold('cards','Card bills',m(billed),cards+'<button class="btn sm" data-view="cards">View cards</button>')+fold('banks','Accounts','',accounts)+'</div><p class="hint">Saved means actual income less expenditure in V2; unknown allocations and account balances are not invented.</p>';
 }
 function renderTransactions(report:ReturnType<typeof buildReport>):string{
  if(!report||report.kind!=='ready')return renderOverview(report);
@@ -191,7 +212,7 @@ function renderSetup(report:ReturnType<typeof buildReport>):string{
 function renderBudgetDialog(report:ReturnType<typeof buildReport>):string{
  if(!model)return '';
  const current=report&&report.kind==='ready'?report.config.budget:null;
- const period=current?.period??cycleContaining(today(),25);
+ const period=current?.period??chosenPeriod();
  const allocations=new Map((current?.allocations??[]).map(a=>[a.accountId,a]));
  const expense=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived);
  const rows=expense.map(a=>{
@@ -221,11 +242,10 @@ function renderEntryDialog(){
 }
 function renderWorkspace(){
  const report=buildReport();lastReport=report;
- const title=({overview:'Overview',transactions:'Transactions',cards:'Credit cards',wealth:'Wealth',setup:'Setup'} as Record<string,string>)[view]||'Overview';
- const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):renderSetup(report);
- const pendingText=busy?'Synchronising':syncError?html(syncError):'All changes synced';
- const pendingClass=busy?'sync':syncError?'error':'ok';
- root!.innerHTML='<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="topbar-right"><span class="environment-pill">'+(previewMode?'SYNTHETIC PREVIEW':'SYNTHETIC STAGING')+'</span><span class="sync-indicator '+(previewMode?'preview':pendingClass)+'" aria-live="polite"><i></i>'+(previewMode?'Read-only demo':pendingText)+'</span>'+(previewMode?'':'<button type="button" class="icon-button" data-act="sync" title="Synchronise now" aria-label="Synchronise now">↻</button><button type="button" class="icon-button" data-act="lock" title="Lock workspace" aria-label="Lock workspace" '+(busy?'disabled':'')+'>⇥</button>')+'</div></header><div class="app-layout"><aside class="sidebar"><nav aria-label="Primary navigation"><div class="sidebar-label">WORKSPACE</div>'+navButton('overview','Overview',icons.overview)+navButton('transactions','Transactions',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+'<div class="sidebar-label second">MANAGE</div>'+navButton('setup','Setup',icons.setup)+vaultLink()+'</nav><div class="sidebar-bottom"><span class="status-dot"></span><span>'+(previewMode?'Synthetic sample data only':'Google Sheets authoritative')+'</span></div></aside><main class="main-content"><div class="page-heading"><div><div class="eyebrow">'+html(environment)+'</div><h1>'+title+'</h1><p>As of '+fmtDate(today())+' · Budget cycle starts on the 25th</p></div><button type="button" class="primary" data-act="add">＋ Add entry</button></div>'+(previewMode?'<div class="preview-banner" role="status"><strong>Prototype preview</strong><span>Sample data only · Read-only · No connection to Apps Script or Google Sheets</span></div>':'')+'<div class="notice-line" role="status" aria-live="polite">'+(notice?html(notice):'')+(syncError?'<span class="error-text">'+html(syncError)+'</span>':'')+'</div><div class="page-content">'+content+'</div></main></div><nav class="mobile-nav" aria-label="Primary navigation">'+navButton('overview','Home',icons.overview)+navButton('transactions','Activity',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+navButton('setup','Setup',icons.setup)+vaultLink()+'</nav>'+renderEntryDialog()+renderBudgetDialog(report)+'</div>';
+ const p=chosenPeriod(),days=(Date.parse(p.end)-Date.parse(p.start))/86400000+1,day=Math.floor((Date.parse(today())-Date.parse(p.start))/86400000)+1;
+ const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):view==='setup'?renderSetup(report):'<section class="card empty"><h2>'+html(({notes:'Notes',read:'Reader',contacts:'Contacts',trend:'Trend',disc:'Discretionary'} as Record<string,string>)[view]||'Section')+'</h2><p>This V1 section is not connected to a V2 data service yet.</p></section>';
+ document.body.dataset.view=view==='transactions'?'entries':view;
+ root!.innerHTML=renderV1Shell({view,period:p,periods:periods(),day:day<1?'Not started':day>days?'Closed':'Day '+day+' / '+days,progress:Math.max(0,Math.min(100,day/days*100)),status:previewMode?'Synthetic preview':busy?'Synchronising':syncError||'All changes synced',preview:previewMode,busy,more:moreOpen,theme:theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),content,dialogs:renderEntryDialog()+renderBudgetDialog(report),notice:notice||syncError});
  if(view==='transactions')applyTransactionFilters();
 }
 function render(){
@@ -345,7 +365,7 @@ function openBudget(){openDialog('#budget-dialog');}
 async function saveBudget(form:HTMLFormElement){
  if(previewMode){showNotice('Read-only prototype: no budget changes were saved.');return;}
  if(!replica||!model)return;
- const report=buildReport(),current=report?.kind==='ready'?report.config.budget:null,period=current?.period??cycleContaining(today(),25),fd=new FormData(form);
+ const report=buildReport(),current=report?.kind==='ready'?report.config.budget:null,period=current?.period??chosenPeriod(),fd=new FormData(form);
  const allocations:AllocationSnapshot['allocations']=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>{
   const raw=String(fd.get('amount-'+a.id)||'').trim(),unplanned=fd.get('unplanned-'+a.id)==='on';
   const amount=unplanned?parseINR('0'):raw?parseINR(raw):null;
@@ -362,13 +382,18 @@ root.addEventListener('click',event=>{
  const target=event.target as HTMLElement,button=target.closest<HTMLElement>('[data-act],[data-view]');
  if(!button)return;
  const action=button.dataset.act;
- if(button.dataset.view){view=button.dataset.view;render();return;}
+ if(button.dataset.view){event.preventDefault();view=button.dataset.view;moreOpen=false;render();return;}
  if(action==='sync'){void syncNow();return;}
  if(action==='retry-startup'){
   if(api&&replica){void syncNow();return;}
   renderConnect();return;
  }
- if(action==='open-vault'){openVault();return;}
+ if(action==='open-vault'){moreOpen=false;openVault();return;}
+ if(action==='more'){moreOpen=!moreOpen;render();return;}
+ if(action==='theme'){theme=(theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;localStorage.setItem('budget.v2.theme',theme);render();return;}
+ if(action==='text-size'){textScale=textScale===1?1.15:textScale===1.15?1.3:1;document.documentElement.style.setProperty('--fsu',String(textScale));localStorage.setItem('budget.v2.textScale',String(textScale));return;}
+ if(action==='money-eye'){moneyShown=!moneyShown;localStorage.setItem('budget.v2.showMoney',moneyShown?'1':'0');render();return;}
+ if(action==='cyc-prev'||action==='cyc-next'){const ps=periods(),i=ps.findIndex(p=>p.id===chosenPeriod().id),p=ps[i+(action==='cyc-prev'?-1:1)];if(p){selectedCycle=p.id;render();}return;}
  if(action==='return-connection'||action==='lock'){changeConnection();return;}
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}
@@ -378,11 +403,13 @@ root.addEventListener('click',event=>{
  if(action==='close-budget'){document.querySelector<HTMLDialogElement>('#budget-dialog')?.close();return;}
  if(action==='change-endpoint'){changeConnection();return;}
 });
+root.addEventListener('toggle',event=>{const d=event.target as HTMLDetailsElement;if(d.dataset.fold){if(d.open)openFolds.add(d.dataset.fold);else openFolds.delete(d.dataset.fold);}},true);
 root.addEventListener('input',event=>{
  const target=event.target as HTMLElement;if(target.id==='transaction-search')applyTransactionFilters();
 });
 root.addEventListener('change',event=>{
  const target=event.target as HTMLElement;
+ if(target.id==='cycPick'){selectedCycle=(target as HTMLSelectElement).value;render();return;}
  if(target.id==='entry-kind')updateEntryFields();
  if(target.id==='transaction-kind')applyTransactionFilters();
 });
