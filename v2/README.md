@@ -62,6 +62,8 @@ A separate Drive folder and native synthetic-only workbook exist. See:
 
 Follow [`DEPLOY-TO-APPS-SCRIPT.md`](DEPLOY-TO-APPS-SCRIPT.md) to copy the two generated files into a new Apps Script project bound to the synthetic workbook. Then run `setupBudgetV2Staging`, `getStagingStatus` and `runStagingAcceptance`. Only after that can the browser frontend be connected to the deployed staging URL.
 
+After the Apps Script backend has been deployed and its health endpoint responds, follow [`DEPLOY-FRONTEND.md`](DEPLOY-FRONTEND.md) to publish the browser app using GitHub Pages and connect it to the `/exec` endpoint. The browser build and publication are automated by the V2 GitHub Actions workflow; no local tooling is required.
+
 ## Explicitly outstanding
 
 - Live Apps Script installation/deployment and real Google Sheets adapter acceptance.
