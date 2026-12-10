@@ -17,6 +17,12 @@ await test('two tabs cannot race cursor; tombstone prevents resurrection',async(
 await test('malformed pages and inconsistent receipt fail closed',async()=>{const s=await LocalSync.open('staging-test6','owner'),c=command();await s.enqueue(c);await s.acknowledge(receipt(c,1));await rejects(()=>s.applyPage(0,page(revision(command('other'),1))));eq(await s.cursor(),0);eq((await s.pending()).length,1);await rejects(()=>parsePage(page(revision(c,2)),0));const bad=revision(c,1);bad.lines[0].accountId='cash';await rejects(()=>parsePage(page(bad),0));await rejects(()=>parsePage({status:'ok',changes:[],nextCursor:0,hasMore:true},0));await rejects(()=>LocalSync.open('production','owner'));s.close();});
 
 import {FinancialReplica} from '../dist-browser/browser/financial-replica.js';
+await test('blocked local database version upgrade fails with a diagnostic instead of hanging',async()=>{
+ const environment='staging-blocked-open',name=JSON.stringify(['budget-v2-finance',environment,'owner']);
+ const blocker=await new Promise(resolve=>{const request=indexedDB.open(name,1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>{throw request.error;};});
+ let code='';try{await FinancialReplica.open(environment,'owner');}catch(error){code=String(error?.message??error);}
+ blocker.close();eq(code,'local-database-upgrade-blocked');
+});
 const accounts=[
  {id:'bank',kind:'asset',name:'Bank (synthetic)',archived:false,version:1},
  {id:'food',kind:'expense',name:'Food (synthetic)',archived:false,version:1},
