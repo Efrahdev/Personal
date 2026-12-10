@@ -16,7 +16,9 @@ const ENDPOINT_KEY='budget.v2.endpoint';
 const previewMode=new URLSearchParams(window.location.search).get('preview')==='1';
 let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
-let environment='',view='overview',editingId:string|null=null;
+const views=['overview','transactions','cards','wealth','setup'];
+const requestedView=new URLSearchParams(location.search).get('view')||'';
+let environment='',view=views.includes(requestedView)?requestedView:'overview',editingId:string|null=null;
 let connecting=false,busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined,startupStage='Starting Budget V2';
 let lastReport:ReturnType<typeof buildReport>|null=null;
 
@@ -118,6 +120,7 @@ function disposeVault(){vaultFrame?.remove();vaultFrame=null;root!.hidden=false;
 window.addEventListener('message',event=>{
  if(!vaultFrame||event.source!==vaultFrame.contentWindow||event.origin!=='null')return;
  if(event.data==='budget-vault:back')returnToBudget();
+ if(event.data?.type==='budget-vault:navigate'&&typeof event.data.view==='string'&&views.includes(event.data.view)){view=event.data.view;returnToBudget();render();}
 });
 function renderConnect(){
  root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">PASSWORD-PROTECTED STAGING</div><h1>Unlock your workspace.</h1><p class="connect-copy">Enter your staging password. No email, verification code or account registration.</p><form data-form="endpoint" class="stack">'+(endpoint?'<details><summary>Staging connection</summary>':'')+'<label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label>'+(endpoint?'</details>':'')+'<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary" type="submit">Unlock workspace</button>'+(syncError?'<p class="error-text" role="alert">'+html(syncError==='incorrect-password'?'Incorrect password.':syncError)+'</p>':'')+'<p class="form-hint">The password is kept in memory only and is not saved by Budget V2.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic staging · Google Sheets authoritative</div></section></main>';
