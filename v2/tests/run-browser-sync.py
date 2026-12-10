@@ -137,7 +137,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def vault_check():
                     link = ui_page.locator('.mobile-nav .vault-link')
-                    assert link.get_attribute('href') == './vault.html?preview=1'
+                    assert link.get_attribute('data-act') == 'open-vault'
                     vault_page = ui_context.new_page()
                     vault_page.route('**/*', route_ui)
                     vault_page.on('pageerror', lambda error: page_errors.append(str(error)))
@@ -174,10 +174,42 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert vault_page.locator('#vault-workspace').is_hidden()
                         assert vault_page.locator('.vault-record').count() == 0
                         assert vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])') == before
+                        # Reopen without reselecting the CSV after a manual lock.
+                        vault_page.locator('#vault-reopen').click()
+                        vault_page.locator('#vault-workspace').wait_for(state='visible')
+                        assert vault_page.locator('#vault-count').inner_text() == '1 records'
+                        # Actual Budget navigation, in the same tab, with an imported legacy fixture.
+                        # Preview host loads the real viewer only for the synthetic import test.
+                        original_url = ui_page.url
+                        link.click()
+                        frame = ui_page.frame_locator('#vault-frame')
+                        frame.locator('#vault-workspace').wait_for(state='visible')
+                        assert ui_page.locator('#app').is_hidden()
+                        ui_page.locator('#vault-frame').evaluate("(el) => {el.src='./vault.html'}")
+                        frame.locator('#vault-file').wait_for(state='visible')
+                        frame.locator('#vault-file').set_input_files({'name':'vault.csv','mimeType':'text/csv','buffer':fixture.encode()})
+                        frame.locator('#vault-workspace').wait_for(state='visible')
+                        assert frame.locator('#vault-count').inner_text() == '1 records'
+                        frame.locator('.vault-record button').click()
+                        assert '<b>literal note</b>' in frame.locator('body').inner_text()
+                        for _ in range(3):
+                            frame.locator('#vault-back').click()
+                            ui_page.locator('#app').wait_for(state='visible')
+                            assert ui_page.url == original_url
+                            assert ui_page.locator('#vault-frame').is_hidden()
+                            assert frame.locator('.vault-field').count() == 0
+                            link.click()
+                            frame.locator('#vault-workspace').wait_for(state='visible')
+                            assert frame.locator('#vault-count').inner_text() == '1 records'
+                            assert frame.locator('#vault-file').is_hidden()
+                            assert ui_page.url == original_url
+                        frame.locator('#vault-back').click()
+                        ui_page.locator('#app').wait_for(state='visible')
+
                     finally:
                         vault_page.close()
 
-                check_ui('Vault preview and local legacy import reveal safely, lock and never persist', vault_check)
+                check_ui('Vault import survives three Budget navigation round trips without reimport or storage', vault_check)
 
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
