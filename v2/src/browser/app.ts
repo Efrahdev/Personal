@@ -1,4 +1,3 @@
-import {resolveVaultService} from '../domain/vault-service.js';
 import { BudgetApi, ApiError } from './api.js';
 import { FinancialReplica, type ReplicaModel } from './financial-replica.js';
 import { parseINR } from '../domain/money.js';
@@ -83,14 +82,10 @@ function navButton(key:string,label:string,icon:string){
 const icons={overview:'◫',transactions:'≡',cards:'▣',wealth:'◇',setup:'⚙'};
 let vaultFrame:HTMLIFrameElement|null=null;
 function vaultLink(){return '<button type="button" class="nav-item vault-link" data-act="open-vault"><span class="nav-icon" aria-hidden="true">▤</span><span>Vault</span></button>';}
-let connectedVaultUrl:string|null=null;
+let openVaultOnConnect=requestedView==='vault';
+let vaultReadGeneration=0;
 function openVault(){
  if(!model||(!previewMode&&(!api||!replica)))return;
- if(!previewMode){
-  if(connectedVaultUrl){window.open(connectedVaultUrl,'_blank','noopener,noreferrer');return;}
-  showNotice('Vault is not connected on the server yet. No separate URL entry is required.');
-  return;
- }
  if(!vaultFrame){
   const frame=document.createElement('iframe');frame.id='vault-frame';frame.title='Budget Vault';
   frame.setAttribute('sandbox','allow-scripts');
@@ -102,12 +97,22 @@ function openVault(){
 }
 function returnToBudget(){
  if(!vaultFrame)return;
+ if(!previewMode){disposeVault();return;}
  vaultFrame.contentWindow?.postMessage('budget-vault:hide','*');
  vaultFrame.hidden=true;root!.hidden=false;
 }
-function disposeVault(){vaultFrame?.remove();vaultFrame=null;root!.hidden=false;}
+function disposeVault(){vaultReadGeneration++;vaultFrame?.remove();vaultFrame=null;root!.hidden=false;}
 window.addEventListener('message',event=>{
  if(!vaultFrame||event.source!==vaultFrame.contentWindow||event.origin!=='null')return;
+ if(event.data==='budget-vault:load'&&!previewMode&&api&&!vaultFrame.hidden){
+  const frame=vaultFrame,client=api,generation=++vaultReadGeneration;
+  void client.readVault().then(csv=>{
+   if(frame===vaultFrame&&client===api&&generation===vaultReadGeneration)frame.contentWindow?.postMessage({type:'budget-vault:data',csv},'*');
+  }).catch(error=>{
+   if(frame===vaultFrame&&client===api&&generation===vaultReadGeneration)frame.contentWindow?.postMessage({type:'budget-vault:error',code:error instanceof ApiError?error.code:'vault-read-failed'},'*');
+  });
+  return;
+ }
  if(event.data==='budget-vault:back')returnToBudget();
  if(event.data?.type==='budget-vault:navigate'&&typeof event.data.view==='string'&&views.includes(event.data.view)){view=event.data.view;returnToBudget();render();}
 });
@@ -256,19 +261,18 @@ async function connectStaging(password:string){
   const client=new BudgetApi(endpoint,password);
   const status=await client.health() as Record<string,unknown>;
   if(status.schema!=='v2-finance-2'||typeof status.environment!=='string'||!status.environment.startsWith('staging-')||status.configured!==true||status.accessMode!=='password-staging')throw new ApiError('wrong-staging-environment');
-  connectedVaultUrl=resolveVaultService(status,localStorage.getItem('budget.v2.privateVaultUrl'),client.endpoint);
   environment=status.environment;
   startupStage='Opening the local financial database';renderLoading();
   const opened=await FinancialReplica.open(environment,'owner');
   api=client;replica=opened;localStorage.setItem(ENDPOINT_KEY,endpoint);
   await syncNow();
  }catch(e){syncError=e instanceof ApiError?e.code:e instanceof Error?e.message:'connection-failed';}
- finally{connecting=false;render();}
+ finally{connecting=false;render();if(openVaultOnConnect&&api&&replica&&model){openVaultOnConnect=false;openVault();}}
 }
 function lockWorkspace(){
  disposeVault();
  if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
- connectedVaultUrl=null;api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;
+ api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;
 }
 function changeConnection(){
  if(connecting||busy)return;
