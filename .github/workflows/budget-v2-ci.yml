@@ -20,7 +20,6 @@ jobs:
   financial:
     permissions:
       contents: write
-      pages: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,23 +90,3 @@ jobs:
           path: v2/dist-site/**
           if-no-files-found: error
           retention-days: 14
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-      - name: Upload GitHub Pages site
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: v2/dist-site
-
-  deploy-site:
-    needs: financial
-    permissions:
-      pages: write
-      id-token: write
-    runs-on: ubuntu-latest
-    environment:
-      name: budget-v2-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy Budget V2 frontend
-        id: deployment
-        uses: actions/deploy-pages@v4
