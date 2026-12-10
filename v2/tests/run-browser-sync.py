@@ -143,7 +143,20 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     vault_page.on('pageerror', lambda error: page_errors.append(str(error)))
                     try:
                         vault_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
-                        assert vault_page.locator('#vault-count').inner_text() == '3 records'
+                        assert vault_page.locator('#vault-count').inner_text() == '75 records'
+                        assert vault_page.locator('.vault-card-tile').count() == 9
+                        assert vault_page.locator('#vault-stat-cards').inner_text() == '9'
+                        assert vault_page.locator('#vault-stat-banks').inner_text() == '9'
+                        assert vault_page.locator('#vault-stat-personal').inner_text() == '57'
+                        vault_page.set_viewport_size({'width':1695,'height':876})
+                        assert vault_page.locator('.vault-grid').first.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
+                        assert vault_page.locator('.vault-sidebar').evaluate('el => Math.round(el.getBoundingClientRect().width)') == 298
+                        assert vault_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                        vault_page.screenshot(path=str(root / 'dist-site' / 'vault-reference-desktop.png'))
+                        vault_page.set_viewport_size({'width':390,'height':844})
+                        assert vault_page.locator('.vault-grid').first.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 1
+                        assert vault_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                        vault_page.screenshot(path=str(root / 'dist-site' / 'vault-reference-mobile.png'))
                         assert vault_page.locator('.vault-field').count() == 0
                         vault_page.locator('.vault-record button').first.click()
                         assert vault_page.locator('.vault-field').count() >= 9
@@ -189,7 +202,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         frame = ui_page.frame_locator('#vault-frame')
                         frame.locator('#vault-workspace').wait_for(state='visible')
                         assert ui_page.locator('#app').is_hidden()
-                        assert frame.locator('#vault-count').inner_text() == '3 records'
+                        assert frame.locator('#vault-count').inner_text() == '75 records'
                         frame.locator('#vault-back').click()
                         ui_page.locator('#app').wait_for(state='visible')
                         assert ui_page.url == original_url
@@ -234,7 +247,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v7');
+                            const cache = await caches.open('personal-financial-v2-shell-v8');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
