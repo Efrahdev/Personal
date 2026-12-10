@@ -28,6 +28,13 @@ var BudgetV2 = (() => {
     setupBudgetV2Staging: () => setupBudgetV2Staging
   });
 
+  // src/domain/vault-service.ts
+  function vaultServiceUrl(value) {
+    if (typeof value !== "string") return null;
+    const url = value.trim();
+    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url) ? url : null;
+  }
+
   // src/domain/date.ts
   function calendarDate(value) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -1339,7 +1346,7 @@ var BudgetV2 = (() => {
   function dispatch(req) {
     requireStagingPassword(req.password);
     const actor = ACTOR;
-    if (req.action === "health") return statusPayload();
+    if (req.action === "health") return { ...statusPayload(), vaultServiceUrl: vaultServiceUrl(props().getProperty("BUDGET_V2_PRIVATE_VAULT_URL")) };
     const host = createHost();
     switch (req.action) {
       case "commit":
