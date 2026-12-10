@@ -2,7 +2,7 @@ import {setVaultRecords,closeVaultDetails,previewRecords,wireVaultAppearance} fr
 const get=(id:string)=>document.getElementById(id)!;
 const preview=new URLSearchParams(location.search).get('preview')==='1',embedded=window.parent!==window;
 wireVaultAppearance();
-for(const link of document.querySelectorAll<HTMLAnchorElement>('[data-budget-view]')){
+for(const link of Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-budget-view]'))){
  if(preview)link.href='./index.html?preview=1&view='+link.dataset.budgetView;
  link.addEventListener('click',event=>{if(!embedded)return;event.preventDefault();closeVaultDetails();window.parent.postMessage({type:'budget-vault:navigate',view:link.dataset.budgetView},'*');});
 }
