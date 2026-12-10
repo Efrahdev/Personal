@@ -36,6 +36,17 @@ jobs:
       - name: Compile server and browser code and run financial tests
         run: npm test
         working-directory: v2
+      - name: Upload offline migration runner (code only)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-offline-migration-runner
+          path: |
+            v2/dist
+            v2/scripts/migrate-v1-dry-run.mjs
+            v2/package.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Build deployable Apps Script staging bundle
         run: npm run bundle:apps-script
         working-directory: v2
