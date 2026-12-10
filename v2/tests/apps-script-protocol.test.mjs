@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {parseApiRequest} from '../dist/apps-script/protocol.js';
 import {doPost,doGet} from '../dist/apps-script/main.js';
 const password='x';
-const actions=[{action:'health'},{action:'snapshot',journalCursor:0,configCursor:0,limit:1},{action:'commit',command:{kind:'save'}},{action:'configCommit',command:{kind:'save'}},{action:'pull',cursor:0,limit:1},{action:'configPull',cursor:0,limit:1}];
+const actions=[{action:'health'},{action:'vaultRead'},{action:'snapshot',journalCursor:0,configCursor:0,limit:1},{action:'commit',command:{kind:'save'}},{action:'configCommit',command:{kind:'save'}},{action:'pull',cursor:0,limit:1},{action:'configPull',cursor:0,limit:1}];
 test('all financial routes require the password envelope',()=>{
  for(const req of actions){
   assert.throws(()=>parseApiRequest(req),/password-required/);
