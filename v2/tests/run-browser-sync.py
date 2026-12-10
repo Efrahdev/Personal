@@ -55,20 +55,25 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def overview_check():
                     body = ui_page.locator('body').inner_text().lower()
-                    for text in ['overview', 'available liquid money', 'owner-defined net worth',
-                                 'conventional net worth', 'income', 'expenditure', 'still to spend',
-                                 'budget remaining', 'billed outstanding']:
+                    for text in ['overview', 'budget', 'spent', 'income', 'saved', 'net worth', 'liquid money', 'card bills', 'budget remaining']:
                         assert text in body, f'missing overview content: {text}'
                     assert ui_page.locator('.preview-banner').count() == 1
-                    assert ui_page.locator('.sidebar [data-view]').count() == 5
-                    assert ui_page.locator('.sidebar [aria-current="page"]').count() == 1
+                    assert ui_page.locator('.navbar .nv').count() == 12
+                    assert ui_page.locator('.ovb-grid .ovb-c').count() == 6
+                    assert ui_page.locator('.ovw').count() == 1
+                    assert ui_page.locator('#cycPick').count() == 1
+                    ui_page.locator('.ovw-eye').click()
+                    assert '₹XXX' not in ui_page.locator('.ovb').inner_text()
+                    ui_page.locator('.ovw-eye').click()
+                    assert '₹XXX' in ui_page.locator('.ovb').inner_text()
+                    assert ui_page.locator('.navbar [aria-current="page"]').count() == 1
 
                 check_ui('standalone synthetic preview opens without a backend', overview_check)
 
                 def transaction_check():
-                    ui_page.locator('.sidebar [data-view="transactions"]').click()
+                    ui_page.locator('.navbar [data-view="transactions"]').click()
                     ui_page.locator('#transaction-search').wait_for()
-                    assert ui_page.locator('#transaction-list .activity-row').count() >= 10
+                    assert ui_page.locator('#transaction-list .activity-row').count() >= 5
                     ui_page.locator('#transaction-search').fill('groceries')
                     visible = ui_page.locator('#transaction-list .activity-row:not([hidden])')
                     assert visible.count() == 1
@@ -83,26 +88,28 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 check_ui('transaction search and type filters work', transaction_check)
 
                 def cards_check():
-                    ui_page.locator('.sidebar [data-view="cards"]').click()
+                    ui_page.locator('.navbar [data-view="cards"]').click()
                     body = ui_page.locator('body').inner_text()
-                    assert 'Net card debt' in body
+                    assert 'Total owed on cards' in body
                     assert 'Billed outstanding' in body
-                    assert ui_page.locator('.status-pill').count() >= 2
+                    assert ui_page.locator('.ctile').count() >= 1
+                    ui_page.locator('.ct-hist summary').first.click()
+                    assert ui_page.locator('.status-pill:visible').count() >= 1
 
                 check_ui('card statements distinguish billed and due status', cards_check)
 
                 def wealth_check():
-                    ui_page.locator('.sidebar [data-view="wealth"]').click()
+                    ui_page.locator('.navbar [data-view="wealth"]').click()
                     body = ui_page.locator('body').inner_text().lower()
-                    assert 'owner-defined net worth' in body
+                    assert 'net worth' in body
                     assert 'conventional net worth' in body
-                    assert 'available liquid' in body
+                    assert 'liquid money' in body
                     assert 'balance unknown' not in body
 
                 check_ui('wealth view labels both net-worth definitions', wealth_check)
 
                 def setup_check():
-                    ui_page.locator('.sidebar [data-view="setup"]').click()
+                    ui_page.locator('.navbar [data-view="setup"]').click()
                     body = ui_page.locator('body').inner_text()
                     assert 'Financial foundations' in body
                     assert 'Opening-balance capture and reconciliation are not yet available' in body
@@ -112,12 +119,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 check_ui('setup discloses unavailable workflows and preview isolation', setup_check)
 
                 def read_only_check():
-                    ui_page.locator('.sidebar [data-view="overview"]').click()
-                    ui_page.locator('.main-content [data-act="add"]').click()
+                    ui_page.locator('.navbar [data-view="overview"]').click()
+                    ui_page.locator('#addTop').click()
                     ui_page.locator('#entry-dialog').wait_for()
                     ui_page.locator('#entry-dialog input[name="amount"]').fill('1.00')
                     ui_page.locator('#entry-dialog button[type="submit"]').click()
                     assert 'Read-only prototype: no transaction was saved.' in ui_page.locator('.notice-line').inner_text()
+                    ui_page.locator('.ovx-spend summary').click()
                     ui_page.locator('.main-content [data-act="open-budget"]').click()
                     ui_page.locator('#budget-dialog').wait_for()
                     ui_page.locator('#budget-dialog button[type="submit"]').click()
@@ -127,8 +135,12 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def mobile_check():
                     ui_page.set_viewport_size({'width': 390, 'height': 844})
-                    assert ui_page.locator('.mobile-nav').is_visible()
-                    assert not ui_page.locator('.sidebar').is_visible()
+                    assert ui_page.locator('.navbar').is_visible()
+                    assert ui_page.locator('.nv-more').is_visible()
+                    assert not ui_page.locator('.navbar [data-view="setup"]').is_visible()
+                    ui_page.locator('.nv-more').click()
+                    assert ui_page.locator('.v2-more [data-view="setup"]').is_visible()
+                    ui_page.locator('.v2-more [data-act="more"]').click()
                     assert ui_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     ui_page.set_viewport_size({'width': 320, 'height': 720})
                     assert ui_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
@@ -136,7 +148,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 check_ui('mobile navigation and narrow viewport avoid horizontal overflow', mobile_check)
 
                 def vault_check():
-                    link = ui_page.locator('.mobile-nav .vault-link')
+                    link = ui_page.locator('.navbar .vault-link')
                     assert link.get_attribute('data-act') == 'open-vault'
                     vault_page = ui_context.new_page()
                     vault_page.route('**/*', route_ui)
@@ -247,7 +259,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v6');
+                            const cache = await caches.open('personal-financial-v2-shell-v7');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
