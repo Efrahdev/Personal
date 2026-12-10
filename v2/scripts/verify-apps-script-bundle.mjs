@@ -1,7 +1,7 @@
 import {readFileSync,statSync} from 'node:fs';
 const code=readFileSync('dist-apps-script/Code.gs','utf8');
 const manifest=JSON.parse(readFileSync('dist-apps-script/appsscript.json','utf8'));
-if (/\\b\\d+n\\b/.test(code)) throw new Error('Apps Script bundle contains BigInt literal suffixes; use BigInt() calls for editor compatibility');
+if (/\b\d+n\b/.test(code)) throw new Error('Apps Script bundle contains BigInt literal suffixes; use BigInt() calls for editor compatibility');
 const nl=String.fromCharCode(10),slash=String.fromCharCode(92);
 const entryPoints=['doGet','doPost','setupBudgetV2Staging','getStagingStatus','runStagingAcceptance'];
 for(const name of entryPoints){const wrapper='function '+name+'(';if(!code.includes(nl+wrapper))throw new Error('missing Apps Script entry point: '+name);}
