@@ -57,6 +57,7 @@ test('Vault read uses configured V2 copied workbook and preserves rows without w
  let reads=0;
  globalThis.Sheets={Spreadsheets:{get:(id,options)=>{
   reads++;assert.equal(id,vaultId);assert.deepEqual(options.ranges,["'Vault'!A:C"]);
+  assert.equal(options.fields,'spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))');
   return {spreadsheetId:id,sheets:[{properties:{title:'Vault'},data:[{rowData:rows.map(row=>({values:row.map(formattedValue=>({formattedValue}))}))}]}]};
  },batchUpdate:()=>{throw Error('Vault must not write');}}};
  const call=req=>doPost({postData:{contents:JSON.stringify(req)}});
