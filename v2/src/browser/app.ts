@@ -222,12 +222,12 @@ function render(){
 }
 function showNotice(message:string){notice=message;render();window.setTimeout(()=>{if(notice===message){notice='';render();}},3500);}
 async function connectWithSession(token:string,expiresAt:number){
- startupStage='Verifying the staging service';render();
+ startupStage='Verifying the staging service';renderLoading();
  api=new BudgetApi(endpoint,token);
  const status=await api.health() as Record<string,unknown>;
  requireStatus(status);
  environment=String(status.environment);
- startupStage='Opening the local financial database';render();
+ startupStage='Opening the local financial database';renderLoading();
  replica=await FinancialReplica.open(environment,'owner');
  await syncNow();
 }
