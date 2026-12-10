@@ -78,7 +78,29 @@ function navButton(key:string,label:string,icon:string){
  return '<button type="button" class="nav-item '+(view===key?'active':'')+'" data-view="'+key+'" '+(view===key?'aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+icon+'</span><span>'+label+'</span></button>';
 }
 const icons={overview:'◫',transactions:'≡',cards:'▣',wealth:'◇',setup:'⚙'};
-function vaultLink(){return '<a class="nav-item vault-link" href="./vault.html'+(previewMode?'?preview=1':'')+'" target="_blank" rel="noopener noreferrer"><span class="nav-icon" aria-hidden="true">▤</span><span>Vault</span></a>';}
+let vaultFrame:HTMLIFrameElement|null=null;
+function vaultLink(){return '<button type="button" class="nav-item vault-link" data-act="open-vault"><span class="nav-icon" aria-hidden="true">▤</span><span>Vault</span></button>';}
+function openVault(){
+ if(!model||(!previewMode&&(!api||!replica)))return;
+ if(!vaultFrame){
+  const frame=document.createElement('iframe');frame.id='vault-frame';frame.title='Budget Vault';
+  frame.setAttribute('sandbox','allow-scripts');
+  frame.src='./vault.html'+(previewMode?'?preview=1':'');
+  document.body.append(frame);vaultFrame=frame;
+ }
+ root!.hidden=true;vaultFrame.hidden=false;
+ vaultFrame.contentWindow?.postMessage('budget-vault:show','*');
+}
+function returnToBudget(){
+ if(!vaultFrame)return;
+ vaultFrame.contentWindow?.postMessage('budget-vault:hide','*');
+ vaultFrame.hidden=true;root!.hidden=false;
+}
+function disposeVault(){vaultFrame?.remove();vaultFrame=null;root!.hidden=false;}
+window.addEventListener('message',event=>{
+ if(!vaultFrame||event.source!==vaultFrame.contentWindow||event.origin!=='null')return;
+ if(event.data==='budget-vault:back')returnToBudget();
+});
 function renderConnect(){
  root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">PASSWORD-PROTECTED STAGING</div><h1>Unlock your workspace.</h1><p class="connect-copy">Enter your staging password. No email, verification code or account registration.</p><form data-form="endpoint" class="stack">'+(endpoint?'<details><summary>Staging connection</summary>':'')+'<label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label>'+(endpoint?'</details>':'')+'<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary" type="submit">Unlock workspace</button>'+(syncError?'<p class="error-text" role="alert">'+html(syncError==='incorrect-password'?'Incorrect password.':syncError)+'</p>':'')+'<p class="form-hint">The password is kept in memory only and is not saved by Budget V2.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic staging · Google Sheets authoritative</div></section></main>';
 }
@@ -233,6 +255,7 @@ async function connectStaging(password:string){
  finally{connecting=false;render();}
 }
 function lockWorkspace(){
+ disposeVault();
  if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
  api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;
 }
@@ -345,6 +368,7 @@ root.addEventListener('click',event=>{
   if(api&&replica){void syncNow();return;}
   renderConnect();return;
  }
+ if(action==='open-vault'){openVault();return;}
  if(action==='return-connection'||action==='lock'){changeConnection();return;}
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}
