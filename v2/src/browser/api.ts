@@ -45,6 +45,7 @@ export class BudgetApi {
     const result=await this.post<{ok:true;result:ApiSnapshot}>({action:'snapshot',journalCursor,configCursor,limit});
     return result.result;
   }
+  async readVault():Promise<string>{const r=await this.post<{ok:true;result:unknown}>({action:'vaultRead'});if(typeof r.result!=='string')throw new ApiError('invalid-vault-response');return r.result;}
   async health():Promise<unknown>{return this.post({action:'health'});}
 }
 export { endpointUrl as validateAppsScriptEndpoint };
