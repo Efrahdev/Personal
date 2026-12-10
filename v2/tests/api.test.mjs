@@ -7,7 +7,7 @@ test('Apps Script endpoint is restricted to HTTPS Google web-app URLs',()=>{
  for(const url of ['http://script.google.com/macros/s/id/exec','https://example.com/macros/s/id/exec','https://script.google.com/macros/u/0/s/id/exec','javascript:alert(1)','not a URL'])assert.throws(()=>validateAppsScriptEndpoint(url));
 });
 test('staging password is sent only in POST body, not URL or persistent storage',async()=>{
- const original=globalThis.fetch,password='test-only-password-123';
+ const original=globalThis.fetch,password='x';
  globalThis.fetch=async(url,options)=>{
   assert.equal(url,'https://script.google.com/macros/s/id/exec');
   assert.deepEqual(JSON.parse(options.body),{action:'health',password});
@@ -15,7 +15,7 @@ test('staging password is sent only in POST body, not URL or persistent storage'
   return new Response(JSON.stringify({ok:true,accessMode:'password-staging'}));
  };
  try{
-  assert.throws(()=>new BudgetApi('https://script.google.com/macros/s/id/exec','short'));
+  assert.throws(()=>new BudgetApi('https://script.google.com/macros/s/id/exec',''));
   assert.deepEqual(await new BudgetApi('https://script.google.com/macros/s/id/exec',password).health(),{ok:true,accessMode:'password-staging'});
  }finally{globalThis.fetch=original;}
 });

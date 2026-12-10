@@ -9,7 +9,7 @@ type ActionRequest =
 export type ApiRequest=ActionRequest & {readonly password:string};
 export function parseApiRequest(input:unknown):ApiRequest{
  const envelope=record(input),password=envelope.password;
- requireValid(typeof password==='string'&&password.length>=16&&password.length<=256,'password-required');
+ requireValid(typeof password==='string'&&password.length>0,'password-required');
  const {password:_password,...body}=envelope;
  return {...parseAction(body),password};
 }
