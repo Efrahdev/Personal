@@ -399,7 +399,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     ui_page.locator('.app-shell').wait_for()
                     assert ui_page.locator('#entry-dialog').is_hidden(), 'Closed entry editor must not appear'
                     assert ui_page.locator('#budget-dialog').is_hidden(), 'Closed budget editor must not appear'
-                    ui_page.locator('#addTop').click()
+                    add = ui_page.locator('#addTop')
+                    if not add.is_visible():
+                        add = ui_page.locator('.fab[data-act="add"]')
+                    add.click()
                     assert ui_page.locator('#entry-dialog').is_visible()
                     ui_page.locator('#entry-dialog [data-act="close-entry"]').first.click()
                     assert ui_page.locator('#entry-dialog').is_hidden(), 'Closed entry editor must disappear'
