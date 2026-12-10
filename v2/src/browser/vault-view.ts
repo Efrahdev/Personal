@@ -5,7 +5,7 @@ const input=get<HTMLInputElement>('vault-file'),pass=get<HTMLInputElement>('vaul
 const preview=new URLSearchParams(location.search).get('preview')==='1';
 let pending:VaultExport|null=null,records:VaultRecord[]=[],epoch=0,opened=false,lastActivity=0;
 const expanded=new Set<string>();
-const titles:Record<string,string>={cards:'Credit cards',banks:'Savings accounts',personal:'Personal information'};
+const titles=new Map<string,string>([['cards','Credit cards'],['banks','Savings accounts'],['personal','Personal information']]);
 const text=(v:unknown):string=>v===null||v===undefined?'':typeof v==='object'?JSON.stringify(v):String(v);
 function make(tag:string,value?:string,className?:string):HTMLElement{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(className)e.className=className;return e;}
 function report(message:string){status.textContent=message;}
@@ -19,10 +19,10 @@ function renderRecords(){
  const q=search.value.trim().toLocaleLowerCase('en-GB');
  const visible=records.filter(r=>text(r.cells[0]).toLocaleLowerCase('en-GB').includes(q));
  count.textContent=records.length+' records';
- const types=[...Object.keys(titles),...new Set(visible.map(r=>r.type).filter(t=>!Object.prototype.hasOwnProperty.call(titles,t)))];
+ const types=[...titles.keys(),...new Set(visible.map(r=>r.type).filter(t=>!titles.has(t)))];
  for(const type of types){
   const rows=visible.filter(r=>r.type===type);if(!rows.length&&q)continue;
-  const section=make('section',undefined,'vault-group'),head=make('h3',(titles[type]??'Other records')+' · '+rows.length);
+  const section=make('section',undefined,'vault-group'),head=make('h3',(titles.get(type)??'Other records')+' · '+rows.length);
   section.append(head);
   if(!rows.length)section.append(make('p','No records in this category.','form-hint'));
   for(const r of rows){
@@ -55,7 +55,7 @@ async function unlock(){
  const source=pending;if(!source)return;
  const generation=++epoch,password=pass.value;pass.value='';report('Opening Vault locally…');
  try{
-  const result=await openVaultExport(source,password);if(generation!==epoch)return;
+  const result=await openVaultExport(source,password);if(generation!==epoch)return;if(document.hidden){clearVault();return;}
   showRecords(result,'PRIVATE · LOCAL VIEW ONLY');
  }catch{if(generation!==epoch)return;report('Could not open all records. Check the original CSV or existing Vault passphrase. No records were loaded.');}
 }
@@ -75,7 +75,7 @@ get('vault-lock').addEventListener('click',()=>clearVault());
 search.addEventListener('input',hideDetails);
 document.addEventListener('pointerdown',()=>{lastActivity=Date.now();});
 document.addEventListener('keydown',()=>{lastActivity=Date.now();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&opened&&!preview)clearVault();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(opened||pending)&&!preview)clearVault();});
 window.addEventListener('pagehide',()=>{if(!preview)clearVault();});
 window.setInterval(()=>{if(opened&&!preview&&Date.now()-lastActivity>=300000)clearVault('Vault locked after five minutes of inactivity.');},1000);
 if(preview){
