@@ -37,6 +37,11 @@ const STORE=['meta','journal','journalHeads','journalOutbox','configuration','co
 
 function request<T>(r:IDBRequest<T>):Promise<T>{return new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 function done(t:IDBTransaction):Promise<void>{return new Promise((resolve,reject)=>{t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error??new Error('transaction-aborted'));t.onerror=()=>{};});}
+function stableValue(value:unknown):unknown{
+  if(Array.isArray(value))return value.map(stableValue);
+  if(value!==null&&typeof value==='object')return Object.fromEntries(Object.keys(value as Record<string,unknown>).sort().map(key=>[key,stableValue((value as Record<string,unknown>)[key])]));
+  return value;
+}
 function receiptKey(actor:string,operationId:string):string{return JSON.stringify([actor,operationId]);}
 function journalMatches(p:PendingJournal,r:JournalRevision):boolean{
   const c=p.command,id=c.kind==='save'?c.event.id:c.transactionId;
@@ -52,7 +57,7 @@ export function parseConfigRevision(input:unknown,accounts:ReadonlyMap<string,Ac
   requireValid(typeof v.recordedAt==='string','invalid-config-clock');
   const recordedAt=timestamp(v.recordedAt),journalBasis=integer(v.journalBasis,0),journalSeq=v.journalSeq===null?null:integer(v.journalSeq,1);
   const command=parseConfigCommand(v.command,accounts);
-  requireValid(JSON.stringify(command)===JSON.stringify(v.command),'noncanonical-config-command');
+  requireValid(JSON.stringify(stableValue(command))===JSON.stringify(stableValue(v.command)),'noncanonical-config-command');
   requireValid(command.value.kind==='observation'||journalSeq===null,'unexpected-config-journal-link');
   if(journalSeq!==null)requireValid(command.value.kind==='observation'&&journalSeq===journalBasis+1,'invalid-config-journal-link');
   return {seq,version,actor,hash:v.hash,command,recordedAt,journalBasis,journalSeq};
