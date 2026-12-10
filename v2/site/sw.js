@@ -1,4 +1,4 @@
-const CACHE='personal-financial-v2-shell-v7';
+const CACHE='personal-financial-v2-shell-v8';
 const BASE=new URL('./',self.location.href);
 const ASSETS=['./','./index.html','./styles.css','./app.js','./vault.html','./vault.js','./manifest.webmanifest','./icon.svg'].map(x=>new URL(x,BASE).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
