@@ -118,9 +118,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     assert ui_page.locator('.stp-rail').is_visible()
                     assert ui_page.locator('.stp-group').count()==3
                     assert 'Categories and monthly budgets' in body
-                    ui_page.locator('#stp-accts summary').click()
+                    ui_page.locator('#stp-accts > summary').click()
                     assert 'Opening balance capture and card-rule editing are not yet available' in ui_page.locator('#stp-accts').inner_text()
-                    ui_page.locator('#stp-sync summary').click()
+                    ui_page.locator('#stp-sync > summary').click()
                     assert 'Synthetic preview' in ui_page.locator('#stp-sync').inner_text()
                     assert 'v2-finance-2' in ui_page.locator('#stp-sync').inner_text()
 
