@@ -1165,46 +1165,29 @@ var BudgetV2 = (() => {
   };
 
   // src/apps-script/protocol.ts
-  var token = (v, code) => {
-    requireValid(typeof v === "string" && /^[a-f0-9]{64}$/.test(v), code);
-    return v;
-  };
-  var email = (v) => {
-    requireValid(typeof v === "string", "invalid-email");
-    const s = v.trim().toLowerCase();
-    requireValid(s.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s), "invalid-email");
-    return s;
-  };
   function parseApiRequest(input) {
     const v = record(input);
     requireValid(typeof v.action === "string", "invalid-action");
     switch (v.action) {
-      case "requestLogin":
-        keys(v, ["action", "email"]);
-        return { action: v.action, email: email(v.email) };
-      case "consumeLogin":
-        keys(v, ["action", "token"]);
-        return { action: v.action, token: token(v.token, "invalid-login-code") };
-      case "logout":
       case "health":
-        keys(v, ["action", "session"]);
-        return { action: v.action, session: token(v.session, "invalid-session") };
+        keys(v, ["action"]);
+        return { action: v.action };
       case "commit":
       case "configCommit":
-        keys(v, ["action", "session", "command"]);
-        return { action: v.action, session: token(v.session, "invalid-session"), command: record(v.command) };
+        keys(v, ["action", "command"]);
+        return { action: v.action, command: record(v.command) };
       case "pull":
       case "configPull": {
-        keys(v, ["action", "session", "cursor", "limit"]);
+        keys(v, ["action", "cursor", "limit"]);
         const cursor = integer(v.cursor, 0), limit = integer(v.limit, 1);
         requireValid(limit <= 200, "invalid-limit");
-        return { action: v.action, session: token(v.session, "invalid-session"), cursor, limit };
+        return { action: v.action, cursor, limit };
       }
       case "snapshot": {
-        keys(v, ["action", "session", "journalCursor", "configCursor", "limit"]);
+        keys(v, ["action", "journalCursor", "configCursor", "limit"]);
         const journalCursor = integer(v.journalCursor, 0), configCursor = integer(v.configCursor, 0), limit = integer(v.limit, 1);
         requireValid(limit <= 200, "invalid-limit");
-        return { action: v.action, session: token(v.session, "invalid-session"), journalCursor, configCursor, limit };
+        return { action: v.action, journalCursor, configCursor, limit };
       }
       default:
         throw new ValidationError("invalid-action");
@@ -1220,8 +1203,7 @@ var BudgetV2 = (() => {
   ]);
   var TABS = ["Accounts", "Transactions", "Ledger", "ChangeLog", "Operations", "Config", "FinancialConfig"];
   var ACTOR = "owner";
-  var LOGIN_TTL = 10 * 60 * 1e3;
-  var SESSION_TTL = 30 * 24 * 60 * 60 * 1e3;
+  var PUBLIC_SYNTHETIC_FLAG = "BUDGET_V2_PUBLIC_SYNTHETIC";
   var props = () => PropertiesService.getScriptProperties();
   var hex = (a) => a.map((n) => (n < 0 ? n + 256 : n).toString(16).padStart(2, "0")).join("");
   var sha256 = (s) => hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
@@ -1279,7 +1261,7 @@ var BudgetV2 = (() => {
   }
   function statusPayload() {
     const c = runtimeConfig(), state = readState(createHost()), p = props();
-    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true };
+    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true, accessMode: p.getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled" ? "anonymous-synthetic" : "disabled" };
   }
   function setupBudgetV2Staging() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1329,49 +1311,9 @@ var BudgetV2 = (() => {
   function getStagingStatus() {
     return statusPayload();
   }
-  function newToken() {
-    return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
-  }
-  function requestLogin(email2) {
-    const p = props(), owner = prop("BUDGET_V2_OWNER_EMAIL");
-    if (email2.trim().toLowerCase() !== owner) return { ok: true, sent: true };
-    const now = Date.now(), key = "BUDGET_V2_LOGIN_RATE", raw = p.getProperty(key), rate = raw ? JSON.parse(raw) : { count: 0, windowStart: now };
-    if (now - rate.windowStart > 60 * 60 * 1e3) {
-      rate.count = 0;
-      rate.windowStart = now;
-    }
-    if (rate.count >= 5) return { ok: true, sent: true };
-    rate.count++;
-    p.setProperty(key, JSON.stringify(rate));
-    const code = newToken(), codeKey = "BUDGET_V2_LOGIN:" + code;
-    p.setProperty(codeKey, JSON.stringify({ email: owner, expiresAt: now + LOGIN_TTL }));
-    try {
-      MailApp.sendEmail({ to: owner, subject: "Budget V2 staging sign-in code", body: "Your Budget V2 staging sign-in code is:\n\n" + code + "\n\nIt expires in 10 minutes." });
-    } catch {
-      p.deleteProperty(codeKey);
-      throw new ValidationError("login-delivery-failed");
-    }
-    return { ok: true, sent: true };
-  }
-  function consumeLogin(code) {
-    const p = props(), key = "BUDGET_V2_LOGIN:" + code, raw = p.getProperty(key);
-    if (!raw) throw new ValidationError("invalid-login-code");
-    p.deleteProperty(key);
-    const data = JSON.parse(raw), owner = prop("BUDGET_V2_OWNER_EMAIL");
-    requireValid(data.email === owner && Number.isSafeInteger(data.expiresAt) && data.expiresAt > Date.now(), "expired-login-code");
-    const session = newToken(), expiresAt = Date.now() + SESSION_TTL;
-    p.setProperty("BUDGET_V2_SESSION:" + session, JSON.stringify({ email: owner, expiresAt }));
-    return { ok: true, session, expiresAt };
-  }
-  function authenticate(session) {
-    const p = props(), key = "BUDGET_V2_SESSION:" + session, raw = p.getProperty(key);
-    if (!raw) throw new ValidationError("signed-out");
-    const data = JSON.parse(raw), owner = prop("BUDGET_V2_OWNER_EMAIL");
-    if (data.email !== owner || !Number.isSafeInteger(data.expiresAt) || data.expiresAt <= Date.now()) {
-      p.deleteProperty(key);
-      throw new ValidationError("signed-out");
-    }
-    return ACTOR;
+  function requirePublicSynthetic() {
+    requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled", "synthetic-access-disabled");
+    runtimeConfig();
   }
   function writer(host) {
     return new DurableWriter(host, (a) => a === ACTOR, (a) => a === ACTOR);
@@ -1380,13 +1322,8 @@ var BudgetV2 = (() => {
     return new ConfigWriter(host, (a) => a === ACTOR, () => today());
   }
   function dispatch(req) {
-    if (req.action === "requestLogin") return requestLogin(req.email);
-    if (req.action === "consumeLogin") return consumeLogin(req.token);
-    const actor = authenticate(req.session);
-    if (req.action === "logout") {
-      props().deleteProperty("BUDGET_V2_SESSION:" + req.session);
-      return { ok: true };
-    }
+    requirePublicSynthetic();
+    const actor = ACTOR;
     if (req.action === "health") return statusPayload();
     const host = createHost();
     switch (req.action) {
