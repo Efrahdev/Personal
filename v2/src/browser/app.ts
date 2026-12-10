@@ -21,6 +21,7 @@ let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaMode
 let environment='',view='overview',editingId:string|null=null;
 let selectedCycle='',moreOpen=false,trendRange=6,discRange='all',discTag:string|null=null;
 const openFolds=new Set<string>();
+const entryFilters={category:'',kind:'',payment:'',query:'',sort:'added' as 'added'|'date'};
 let theme=localStorage.getItem('budget.v2.theme')||'';
 if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;
 let textScale=Number(localStorage.getItem('budget.v2.textScale')||1);if(![1,1.15,1.3].includes(textScale))textScale=1;document.documentElement.style.setProperty('--fsu',String(textScale));
@@ -255,30 +256,37 @@ function renderOverview(report:ReturnType<typeof buildReport>):string{
  const fold=(key:string,label:string,value:string,body:string)=>folded(key,label,value,body,openFolds.has(key));
  return summary+wealth+'<div class="wx ov-wx">'+fold('spend','Spending',b.rows.length+' categories','<div class="hgrid">'+tiles+'</div><button class="btn sm" data-act="open-budget">Edit budget</button>')+fold('net','After bills &amp; budget',m(w.availableLiquid),'<p>Available liquid money after liabilities and remaining budget.</p><span>Owner-defined net worth '+m(w.ownerNetWorth)+'</span><br><span>Conventional net worth '+m(w.conventionalNetWorth)+'</span>')+fold('left','Still to spend',m(left),'<p>Still to spend: '+m(left)+'</p>')+fold('cards','Card bills',m(billed),cards+'<button class="btn sm" data-view="cards">View cards</button>')+fold('banks','Account balances','',accounts)+'</div><p class="hint">Saved means actual income less expenditure in V2; unknown allocations and account balances are not invented.</p>';
 }
-function renderTransactions(report:ReturnType<typeof buildReport>):string{
+function renderTransactions(_report:ReturnType<typeof buildReport>):string{
  if(!model)return '';
- const p=chosenPeriod(),rows=currentRevisions(model.journal).filter(r=>r.event.date>=p.start&&r.event.date<=p.end).sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.commitSeq-a.commitSeq);
+ const p=chosenPeriod(),first=new Map<string,number>();
+ for(const r of model.journal){const n=first.get(r.transactionId);if(n===undefined||r.commitSeq<n)first.set(r.transactionId,r.commitSeq);}
+ const added=(r:JournalRevision)=>first.get(r.transactionId)??r.commitSeq;
+ const rows=currentRevisions(model.journal).filter(r=>r.event.date>=p.start&&r.event.date<=p.end).sort((a,b)=>entryFilters.sort==='date'?b.event.date.localeCompare(a.event.date)||added(b)-added(a):added(b)-added(a)||b.event.date.localeCompare(a.event.date));
  const categories=[...model.accounts.values()].filter(a=>a.kind==='expense'||a.kind==='income'),payments=[...model.accounts.values()].filter(a=>a.kind==='asset'||a.purpose==='card');
- const opts=(xs:Account[])=>xs.map(a=>'<option value="'+html(a.id)+'">'+html(a.name)+'</option>').join('');
- const groups=new Map<string,typeof rows>();for(const r of rows){const list=groups.get(r.event.date)??[];list.push(r);groups.set(r.event.date,list);}
- const body=[...groups].map(([date,list])=>'<div class="eday"><div class="eday-h"><span>'+fmtDate(date)+'</span><span class="num" data-day-total></span></div>'+list.map(r=>{
+ const opts=(xs:Account[],selected:string)=>xs.map(a=>'<option value="'+html(a.id)+'" '+(a.id===selected?'selected':'')+'>'+html(a.name)+'</option>').join('');
+ const types=[['','All types'],['expense','Expense'],['income','Income'],['refund','Refund'],['transfer','Transfer'],['card-payment','Card payment'],['reconciliation','Reconciliation']];
+ const groups:{date:string;rows:typeof rows}[]=[];for(const r of rows){const g=groups[groups.length-1];if(g?.date===r.event.date)g.rows.push(r);else groups.push({date:r.event.date,rows:[r]});}
+ const label=(date:string)=>new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
+ const body=groups.map(({date,rows:list})=>'<div class="eday"><div class="eday-h"><span>'+html(label(date))+'</span><span class="num" data-day-total></span></div>'+list.map(r=>{
  const e=r.event,category=e.kind==='expense'||e.kind==='refund'||e.kind==='income'?e.categoryAccount:'',payment=e.kind==='expense'||e.kind==='refund'?e.fundingAccount:e.kind==='income'?e.receivingAccount:e.kind==='card-payment'?e.cardAccount:e.kind==='transfer'?e.sourceAccount:'';
- const title=eventTitle(e,model!.accounts),detail=eventDetails(e,model!.accounts),search=[title,detail,eventKind(e),e.note,e.member,e.tag].join(' ').toLowerCase();
- const edit=!previewMode&&e.kind!=='reconciliation';
- return '<'+(edit?'button type="button" data-act="edit" data-id="'+html(e.id)+'"':'article')+' class="activity-row erow" data-kind="'+e.kind+'" data-category="'+html(category)+'" data-payment="'+html(payment)+'" data-search="'+html(search)+'" data-amount="'+e.amount+'"><span class="eav">'+icon(e.kind==='income'?'c-save':e.kind==='transfer'?'c-swap':e.kind==='card-payment'?'c-card':'c-wallet')+'</span><span class="l"><span class="t1">'+html(title)+'</span><span class="t2">'+html([e.note,detail,e.member,e.tag].filter(Boolean).join(' · '))+'</span></span><span class="amt num '+(e.kind==='income'||e.kind==='refund'?'inc':e.kind==='transfer'||e.kind==='card-payment'?'trf':'')+'">'+eventAmount(e)+'</span></'+(edit?'button':'article')+'>';
+ const account=model!.accounts.get(category),transfer=e.kind==='transfer'||e.kind==='card-payment',title=account?.name??eventTitle(e,model!.accounts),detail=eventDetails(e,model!.accounts),search=[title,detail,eventKind(e),e.note,e.member,e.tag].join(' ').toLowerCase();
+ const edit=!previewMode&&e.kind!=='reconciliation',tags=[transfer?'Transfer':'',e.kind==='refund'?'Refund':'',e.tag].filter(Boolean).map(html).join(' · ');
+ const mark=transfer?'<span class="eav trf">'+icon(e.kind==='card-payment'?'c-card':'c-swap')+'</span>':categoryIcon(account);
+ return '<'+(edit?'button type="button" data-act="edit" data-id="'+html(e.id)+'"':'article')+' class="activity-row erow" data-kind="'+e.kind+'" data-category="'+html(category)+'" data-payment="'+html(payment)+'" data-search="'+html(search)+'" data-amount="'+e.amount+'" data-added="'+added(r)+'" data-date="'+e.date+'">'+mark+'<span class="l"><span class="t1">'+html(title)+(tags?' <span class="etags">'+tags+'</span>':'')+'</span><span class="t2">'+html([e.note,detail,e.member].filter(Boolean).join(' · '))+'</span></span><span class="amt num '+(e.kind==='income'||e.kind==='refund'?'inc':transfer?'trf':'')+'">'+eventAmount(e)+'</span></'+(edit?'button':'article')+'>';
  }).join('')+'</div>').join('');
- return '<div class="filters"><select id="fCat" aria-label="Filter by category"><option value="">All categories</option>'+opts(categories)+'</select><select id="transaction-kind" aria-label="Filter by type"><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="transfer">Transfer</option><option value="card-payment">Card payment</option><option value="reconciliation">Reconciliation</option></select><select id="fPay" aria-label="Filter by payment"><option value="">All payments</option>'+opts(payments)+'</select><input id="transaction-search" type="search" placeholder="Search notes, tags, people" aria-label="Search entries"></div><div class="card ledger" id="transaction-list">'+body+'<p id="transaction-empty" class="empty" '+(rows.length?'hidden':'')+'>No entries match.</p><div class="foot"><span id="transaction-count">'+rows.length+' entries</span><span>Spent <b class="num" id="filtered-spent"></b></span><span>Income <b class="num" id="filtered-income"></b></span><span>Moved between accounts <b class="num" id="filtered-transfers"></b></span></div></div>';
+ return '<div class="filters"><select id="fCat" aria-label="Filter by category"><option value="">All categories</option>'+opts(categories,entryFilters.category)+'</select><select id="transaction-kind" aria-label="Filter by type">'+types.map(([key,label])=>'<option value="'+key+'" '+(key===entryFilters.kind?'selected':'')+'>'+label+'</option>').join('')+'</select><select id="fPay" aria-label="Filter by payment"><option value="">All payments</option>'+opts(payments,entryFilters.payment)+'</select><select id="fSort" aria-label="Sort entries"><option value="added" '+(entryFilters.sort==='added'?'selected':'')+'>Latest added first</option><option value="date" '+(entryFilters.sort==='date'?'selected':'')+'>Entry date (newest first)</option></select><input id="transaction-search" type="search" value="'+html(entryFilters.query)+'" placeholder="Search notes, tags, people" aria-label="Search entries"></div><div class="card ledger" id="transaction-list">'+body+'<p id="transaction-empty" class="empty" '+(rows.length?'hidden':'')+'>No entries match.</p><div class="foot"><span id="transaction-count">'+rows.length+' entries</span><span>Spent <b class="num" id="filtered-spent"></b></span><span>Income <b class="num" id="filtered-income"></b></span><span>Moved between accounts <b class="num" id="filtered-transfers"></b></span></div></div>';
 }
 function applyTransactionFilters():void{
  const list=document.querySelector<HTMLElement>('#transaction-list');if(!list)return;
  const query=(document.querySelector<HTMLInputElement>('#transaction-search')?.value||'').trim().toLocaleLowerCase();
  const kind=document.querySelector<HTMLSelectElement>('#transaction-kind')?.value||'';
  const category=document.querySelector<HTMLSelectElement>('#fCat')?.value||'',payment=document.querySelector<HTMLSelectElement>('#fPay')?.value||'';
+ entryFilters.query=document.querySelector<HTMLInputElement>('#transaction-search')?.value||'';entryFilters.kind=kind;entryFilters.category=category;entryFilters.payment=payment;
  const rows=Array.from(list.querySelectorAll<HTMLElement>('.activity-row'));let visible=0,spent=0,income=0,transfers=0;
  for(const row of rows){const matches=(!query||(row.dataset.search||'').includes(query))&&(!kind||row.dataset.kind===kind)&&(!category||row.dataset.category===category)&&(!payment||row.dataset.payment===payment);row.hidden=!matches;if(matches){visible++;const n=Number(row.dataset.amount||0);if(row.dataset.kind==='expense')spent+=n;else if(row.dataset.kind==='refund')spent-=n;else if(row.dataset.kind==='income')income+=n;else if(row.dataset.kind==='transfer'||row.dataset.kind==='card-payment')transfers+=n;}}
  list.querySelectorAll<HTMLElement>('.eday').forEach(g=>{const vs=Array.from(g.querySelectorAll<HTMLElement>('.activity-row:not([hidden])'));g.hidden=!vs.length;const n=vs.reduce((v,r)=>v+(r.dataset.kind==='expense'?1:r.dataset.kind==='refund'?-1:0)*Number(r.dataset.amount||0),0),total=g.querySelector('[data-day-total]');if(total)total.textContent=n?fmt(n):'';});
- const empty=document.querySelector<HTMLElement>('#transaction-empty');if(empty)empty.hidden=visible!==0;
- const count=document.querySelector<HTMLElement>('#transaction-count');if(count)count.textContent=visible+' of '+rows.length+' entries shown';
+ const empty=document.querySelector<HTMLElement>('#transaction-empty');if(empty){empty.hidden=visible!==0;empty.textContent=visible===0&&(query||kind||category||payment)?'No entries match. Clear the filters to see everything in '+cycleLabel(chosenPeriod())+'.':'No entries match. Tap + to add one.';}
+ const count=document.querySelector<HTMLElement>('#transaction-count');if(count)count.textContent=visible+(visible===1?' entry':' entries');
  for(const [id,n] of [['filtered-spent',spent],['filtered-income',income],['filtered-transfers',transfers]] as const){const el=document.getElementById(id);if(el)el.textContent=fmt(n);}
 }
 function renderCards(report:ReturnType<typeof buildReport>):string{
@@ -459,6 +467,7 @@ async function connectStaging(password:string){
  finally{connecting=false;render();}
 }
 function lockWorkspace(){
+ Object.assign(entryFilters,{category:'',kind:'',payment:'',query:'',sort:'added'});
  disposeVault();
  if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
  api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;
@@ -604,6 +613,7 @@ root.addEventListener('change',event=>{
  const target=event.target as HTMLElement;
  if(target.id==='cycPick'){selectedCycle=(target as HTMLSelectElement).value;render();return;}
  if(target.id==='entry-kind')updateEntryFields();
+ if(target.id==='fSort'){entryFilters.sort=(target as HTMLSelectElement).value==='date'?'date':'added';render();return;}
  if(['transaction-kind','fCat','fPay'].includes(target.id))applyTransactionFilters();
 });
 root.addEventListener('submit',event=>{
