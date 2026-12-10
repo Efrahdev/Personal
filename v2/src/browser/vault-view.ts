@@ -3,7 +3,7 @@ function get<T extends HTMLElement>(id:string):T{const e=document.getElementById
 const workspace=get('vault-workspace'),importPanel=get('vault-import'),groups=get('vault-groups'),search=get<HTMLInputElement>('vault-search'),mode=get('vault-mode'),count=get('vault-count');
 const preview=new URLSearchParams(location.search).get('preview')==='1';
 const embedded=window.parent!==window;
-let records:VaultRecord[]=[],opened=false,lastActivity=0;
+let records:VaultRecord[]=[],opened=false;
 const expanded=new Set<string>();
 const titles=new Map<string,string>([['cards','Credit cards'],['banks','Savings accounts'],['personal','Personal information']]);
 const text=(v:unknown):string=>v===null||v===undefined?'':typeof v==='object'?JSON.stringify(v):String(v);
@@ -33,7 +33,7 @@ function renderRecords(){
    top.append(make('strong',text(r.cells[0])||'Untitled item'));
    const button=make('button',expanded.has(r.id)?'Hide details':'Show details','secondary') as HTMLButtonElement;
    button.type='button';button.setAttribute('aria-expanded',String(expanded.has(r.id)));
-   button.addEventListener('click',()=>{if(expanded.has(r.id))expanded.delete(r.id);else{expanded.clear();expanded.add(r.id);}lastActivity=Date.now();renderRecords();});
+   button.addEventListener('click',()=>{if(expanded.has(r.id))expanded.delete(r.id);else{expanded.clear();expanded.add(r.id);}renderRecords();});
    top.append(button);article.append(top);
    // Sensitive values do not exist in the DOM until explicitly revealed.
    if(expanded.has(r.id)){
