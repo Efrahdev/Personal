@@ -314,6 +314,86 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 check_ui('Chromium restores a durable file handle after reload and forget removes it', vault_file_reference_check)
 
+                def linked_vault_refresh_check():
+                    # No real endpoint, credentials or workbook: route every request to a synthetic fixture.
+                    context = browser.new_context(service_workers='block')
+                    page = context.new_page()
+                    endpoint = 'https://script.google.com/macros/s/synthetic-vault-test/exec'
+                    try:
+                        page.goto(local_prefix + 'dist-site/index.html')
+                        fixture = page.evaluate("""async () => {
+                            const {createPreviewModel} = await import('/dist-browser/browser/preview-data.js');
+                            const now = new Date();
+                            const date = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+                            const model = createPreviewModel(date);
+                            const enc = new TextEncoder(), b64 = bytes => btoa(String.fromCharCode(...bytes));
+                            const hash = await crypto.subtle.digest('SHA-256',enc.encode('budget-tracker/open-vault/v1'));
+                            const key = await crypto.subtle.importKey('raw',hash,'AES-GCM',false,['encrypt']);
+                            const id='synthetic-linked-item',iv=crypto.getRandomValues(new Uint8Array(12));
+                            const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},key,enc.encode(JSON.stringify({t:'personal',c:['Synthetic linked item','test','fixture']}))));
+                            const csv=['ID,Encrypted data,Saved at','_meta,meta.'+btoa(JSON.stringify({v:2,mode:'open'}))+',demo',id+',v1.'+b64(iv)+'.'+b64(ct)+',demo'].join(String.fromCharCode(10));
+                            const root=await navigator.storage.getDirectory(),handle=await root.getFileHandle('synthetic-linked-vault.csv',{create:true}),stream=await handle.createWritable();
+                            await stream.write(csv);await stream.close();
+                            return {cut:model.cut,accounts:[...model.accounts.values()],journal:model.journal,configuration:model.configuration};
+                        }""")
+                        def mock_route(route):
+                            if route.request.url.startswith(local_prefix):
+                                route.continue_()
+                                return
+                            if route.request.url != endpoint:
+                                route.abort()
+                                return
+                            data=json.loads(route.request.post_data or '{}')
+                            if data.get('password') != 'x':
+                                body={'ok':False,'error':'incorrect-password'}
+                            elif data.get('action')=='health':
+                                body={'ok':True,'schema':'v2-finance-2','environment':'staging-vault-link-test','configured':True,'accessMode':'password-staging'}
+                            elif data.get('action')=='snapshot':
+                                j,c=data['journalCursor'],data['configCursor']
+                                body={'ok':True,'result':{'status':'ok','basis':fixture['cut'],'accounts':fixture['accounts'],'journal':{'changes':fixture['journal'][j:],'nextCursor':fixture['cut']['journalSeq'],'hasMore':False},'configuration':{'changes':fixture['configuration'][c:],'nextCursor':fixture['cut']['configSeq'],'hasMore':False}}}
+                            else:
+                                body={'ok':False,'error':'unexpected-test-route'}
+                            route.fulfill(status=200,content_type='application/json',headers={'Access-Control-Allow-Origin':'*'},body=json.dumps(body))
+                        page.route('**/*',mock_route)
+                        # Native chooser is the only mocked browser feature. The handle, IDB,
+                        # file read, parent/iframe messages and decrypt path are genuine.
+                        page.add_init_script("""window.showOpenFilePicker = async () => {
+                            const root=await navigator.storage.getDirectory();
+                            return [await root.getFileHandle('synthetic-linked-vault.csv')];
+                        };""")
+                        page.reload()
+                        def unlock_app():
+                            field=page.locator('input[name="endpoint"]')
+                            if not field.is_visible():
+                                page.locator('details summary').click()
+                            field.fill(endpoint)
+                            page.locator('input[name="password"]').fill('x')
+                            page.locator('form[data-form="endpoint"] button[type="submit"]').click()
+                            page.locator('.app-shell').wait_for(timeout=15000)
+                        unlock_app()
+                        page.locator('.navbar .vault-link').click()
+                        page.locator('[data-vault-status]').filter(has_text='Link your existing CSV once').wait_for(timeout=5000)
+                        page.locator('[data-vault-link]').click()
+                        frame=page.frame_locator('#vault-frame')
+                        frame.locator('#vault-workspace').wait_for(state='visible',timeout=10000)
+                        assert frame.locator('#vault-count').inner_text()=='1 records'
+                        page.locator('[data-vault-status]').filter(has_text='Vault file linked').wait_for(timeout=5000)
+                        page.reload()
+                        unlock_app()
+                        page.locator('.navbar .vault-link').click()
+                        frame=page.frame_locator('#vault-frame')
+                        frame.locator('#vault-workspace').wait_for(state='visible',timeout=10000)
+                        assert frame.locator('#vault-count').inner_text()=='1 records'
+                        assert frame.locator('#vault-file').is_hidden()
+                        assert 'Synthetic linked item' in frame.locator('#vault-groups').inner_text()
+                        page.locator('[data-vault-forget]').click()
+                        frame.locator('#vault-import').wait_for(state='visible')
+                        assert frame.locator('.vault-record').count()==0
+                    finally:
+                        context.close()
+
+                check_ui('linked Vault restores after full app reload and password unlock (synthetic endpoint)', linked_vault_refresh_check)
+
                 results.extend(ui_results)
                 ui_context.close()
                 print(json.dumps({'browser': browser.version, 'results': results}, indent=2))
