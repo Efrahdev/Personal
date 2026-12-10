@@ -1166,6 +1166,12 @@ var BudgetV2 = (() => {
 
   // src/apps-script/protocol.ts
   function parseApiRequest(input) {
+    const envelope = record(input), password = envelope.password;
+    requireValid(typeof password === "string" && password.length >= 16 && password.length <= 256, "password-required");
+    const { password: _password, ...body } = envelope;
+    return { ...parseAction(body), password };
+  }
+  function parseAction(input) {
     const v = record(input);
     requireValid(typeof v.action === "string", "invalid-action");
     switch (v.action) {
@@ -1203,6 +1209,7 @@ var BudgetV2 = (() => {
   ]);
   var TABS = ["Accounts", "Transactions", "Ledger", "ChangeLog", "Operations", "Config", "FinancialConfig"];
   var ACTOR = "owner";
+  var PASSWORD_PROPERTY = "BUDGET_V2_STAGING_PASSWORD";
   var PUBLIC_SYNTHETIC_FLAG = "BUDGET_V2_PUBLIC_SYNTHETIC";
   var props = () => PropertiesService.getScriptProperties();
   var hex = (a) => a.map((n) => (n < 0 ? n + 256 : n).toString(16).padStart(2, "0")).join("");
@@ -1261,7 +1268,7 @@ var BudgetV2 = (() => {
   }
   function statusPayload() {
     const c = runtimeConfig(), state = readState(createHost()), p = props();
-    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true, accessMode: p.getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled" ? "anonymous-synthetic" : "disabled" };
+    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true, accessMode: passwordConfigured() ? "password-staging" : "disabled" };
   }
   function setupBudgetV2Staging() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1311,8 +1318,18 @@ var BudgetV2 = (() => {
   function getStagingStatus() {
     return statusPayload();
   }
-  function requirePublicSynthetic() {
-    requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled", "synthetic-access-disabled");
+  function passwordConfigured() {
+    const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
+    return p.getProperty(PUBLIC_SYNTHETIC_FLAG) !== "enabled" && typeof secret === "string" && secret.length >= 16 && secret.length <= 256;
+  }
+  function requireStagingPassword(password) {
+    const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
+    requireValid(p.getProperty(PUBLIC_SYNTHETIC_FLAG) !== "enabled", "anonymous-access-must-be-disabled");
+    requireValid(typeof secret === "string" && secret.length >= 16 && secret.length <= 256, "password-not-configured");
+    const expected = sha256(secret), actual = sha256(password);
+    let diff = 0;
+    for (let i = 0; i < 64; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
+    requireValid(diff === 0, "incorrect-password");
     runtimeConfig();
   }
   function writer(host) {
@@ -1322,7 +1339,7 @@ var BudgetV2 = (() => {
     return new ConfigWriter(host, (a) => a === ACTOR, () => today());
   }
   function dispatch(req) {
-    requirePublicSynthetic();
+    requireStagingPassword(req.password);
     const actor = ACTOR;
     if (req.action === "health") return statusPayload();
     const host = createHost();
