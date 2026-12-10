@@ -1,4 +1,4 @@
-import {vaultServiceUrl} from '../domain/vault-service.js';
+import {vaultRowsToCsv} from './vault-read.js';
 import {appsScriptHost,type ScriptServices} from '../infrastructure/apps-script-host.js';
 import {DurableWriter,recoverFence,type DurableHost} from '../infrastructure/durable-writer.js';
 import {ConfigWriter} from '../infrastructure/config-writer.js';
@@ -121,10 +121,24 @@ function requireStagingPassword(password:string){
 }
 function writer(host:DurableHost){return new DurableWriter(host,a=>a===ACTOR,a=>a===ACTOR);}
 function configWriter(host:DurableHost){return new ConfigWriter(host,a=>a===ACTOR,()=>today());}
+/** Existing Budget connection; the Vault sheet is read only, independently of financial journal state. */
+function readVaultSheet():string{
+ const config=runtimeConfig();
+ const id=props().getProperty('BUDGET_V2_VAULT_WORKBOOK_ID')||config.workbookId;
+ requireValid(/^[A-Za-z0-9_-]{20,}$/.test(id)&&!FORBIDDEN_HASHES.has(sha256(id))&&!config.forbiddenIds.includes(id),'wrong-vault-workbook');
+ const result=Sheets.Spreadsheets.get(id,{ranges:["'Vault'!A:C"],includeGridData:true,fields:'spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue)))'}) as {spreadsheetId?:string;sheets?:{properties?:{title?:string};data?:{startRow?:number;startColumn?:number;rowData?:{values?:{formattedValue?:string}[]}[]}[]}[]};
+ requireValid(result.spreadsheetId===id&&result.sheets?.length===1&&result.sheets[0]?.properties?.title==='Vault'&&result.sheets[0]?.data?.length===1,'missing-vault-tab');
+ const data=result.sheets[0]!.data![0]!;
+ requireValid((data.startRow??0)===0&&(data.startColumn??0)===0,'wrong-vault-range');
+ const rows=(data.rowData??[]).map(row=>Array.from({length:3},(_,i)=>row.values?.[i]?.formattedValue??''));
+ while(rows.length&&rows[rows.length-1]!.every(v=>v===''))rows.pop();
+ return vaultRowsToCsv(rows);
+}
 function dispatch(req:ApiRequest):unknown{
  requireStagingPassword(req.password);
  const actor=ACTOR;
- if(req.action==='health')return {...statusPayload(),vaultServiceUrl:vaultServiceUrl(props().getProperty('BUDGET_V2_PRIVATE_VAULT_URL'))};
+ if(req.action==='health')return statusPayload();
+ if(req.action==='vaultRead')return {ok:true,result:readVaultSheet()};
  const host=createHost();
  switch(req.action){
   case 'commit':return {ok:true,result:writer(host).commit(actor,req.command)};
