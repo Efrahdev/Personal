@@ -1,4 +1,4 @@
-const CACHE='personal-financial-v2-shell-v5';
+const CACHE='personal-financial-v2-shell-v6';
 const BASE=new URL('./',self.location.href);
 const ASSETS=['./','./index.html','./styles.css','./app.js','./vault.html','./vault.js','./manifest.webmanifest','./icon.svg'].map(x=>new URL(x,BASE).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
@@ -8,8 +8,11 @@ self.addEventListener('fetch',event=>{
  if(request.method!=='GET'||url.origin!==BASE.origin||!url.pathname.startsWith(BASE.pathname))return;
  if(url.pathname.includes('/macros/'))return;
  if(request.mode==='navigate'){
-  const shell=new URL(url.pathname===new URL('./vault.html',BASE).pathname?'./vault.html':'./index.html',BASE).href;
-  event.respondWith(fetch(request).then(response=>{if(response.ok){const copy=response.clone();void caches.open(CACHE).then(cache=>cache.put(shell,copy));}return response;}).catch(()=>caches.open(CACHE).then(cache=>cache.match(shell))));
+  const vault=new URL('./vault.html',BASE),index=new URL('./index.html',BASE);
+  const shell=url.pathname===vault.pathname?vault:url.pathname===BASE.pathname||url.pathname===index.pathname?index:null;
+  if(!shell)return;
+  // Canonical, distinct network and offline keys. Never cache an arbitrary navigation under index.html.
+  event.respondWith(fetch(new Request(shell.href,{cache:'reload',credentials:'same-origin'})).then(response=>{if(response.ok){const copy=response.clone();void caches.open(CACHE).then(cache=>cache.put(shell.href,copy));}return response;}).catch(()=>caches.open(CACHE).then(cache=>cache.match(shell.href))));
   return;
  }
  event.respondWith(caches.open(CACHE).then(cache=>cache.match(request)).then(cached=>cached||fetch(request)));

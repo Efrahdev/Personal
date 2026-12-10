@@ -137,7 +137,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def vault_check():
                     link = ui_page.locator('.mobile-nav .vault-link')
-                    assert link.get_attribute('href') == './vault.html?preview=1'
+                    assert link.get_attribute('data-act') == 'open-vault'
                     vault_page = ui_context.new_page()
                     vault_page.route('**/*', route_ui)
                     vault_page.on('pageerror', lambda error: page_errors.append(str(error)))
@@ -174,10 +174,43 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert vault_page.locator('#vault-workspace').is_hidden()
                         assert vault_page.locator('.vault-record').count() == 0
                         assert vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])') == before
+                        # Reopen without reselecting the CSV after a manual lock.
+                        vault_page.locator('#vault-reopen').click()
+                        vault_page.locator('#vault-workspace').wait_for(state='visible')
+                        assert vault_page.locator('#vault-count').inner_text() == '1 records'
+                        # Actual Budget navigation, in the same tab, with an imported legacy fixture.
+                        # Preview host loads the real viewer only for the synthetic import test.
+                        ui_page.bring_to_front()
+                        original_url = ui_page.url
+                        link.click()
+                        frame = ui_page.frame_locator('#vault-frame')
+                        frame.locator('#vault-workspace').wait_for(state='visible')
+                        assert ui_page.locator('#app').is_hidden()
+                        ui_page.locator('#vault-frame').evaluate("(el) => {el.src='./vault.html'}")
+                        frame.locator('#vault-file').wait_for(state='visible')
+                        frame.locator('#vault-file').set_input_files({'name':'vault.csv','mimeType':'text/csv','buffer':fixture.encode()})
+                        frame.locator('#vault-workspace').wait_for(state='visible')
+                        assert frame.locator('#vault-count').inner_text() == '1 records'
+                        frame.locator('.vault-record button').click()
+                        assert '<b>literal note</b>' in frame.locator('body').inner_text()
+                        for _ in range(3):
+                            frame.locator('#vault-back').click()
+                            ui_page.locator('#app').wait_for(state='visible')
+                            assert ui_page.url == original_url
+                            assert ui_page.locator('#vault-frame').is_hidden()
+                            assert frame.locator('.vault-field').count() == 0
+                            link.click()
+                            frame.locator('#vault-workspace').wait_for(state='visible')
+                            assert frame.locator('#vault-count').inner_text() == '1 records'
+                            assert frame.locator('#vault-file').is_hidden()
+                            assert ui_page.url == original_url
+                        frame.locator('#vault-back').click()
+                        ui_page.locator('#app').wait_for(state='visible')
+
                     finally:
                         vault_page.close()
 
-                check_ui('Vault preview and local legacy import reveal safely, lock and never persist', vault_check)
+                check_ui('Vault import survives three Budget navigation round trips without reimport or storage', vault_check)
 
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
@@ -194,6 +227,41 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 check_ui('preview has no uncaught browser errors', lambda: (
                     None if not page_errors else (_ for _ in ()).throw(AssertionError(str(page_errors)))
                 ))
+
+                def vault_cache_check():
+                    cache_context = browser.new_context(service_workers='allow')
+                    cache_page = cache_context.new_page()
+                    try:
+                        cache_page.goto(local_prefix + 'dist-site/index.html?preview=1')
+                        cache_page.locator('.app-shell').wait_for()
+                        cache_page.evaluate("""async () => {
+                            await navigator.serviceWorker.register('./sw.js',{scope:'./'});
+                            await navigator.serviceWorker.ready;
+                        }""")
+                        cache_page.wait_for_function('!!navigator.serviceWorker.controller')
+                        cache_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
+                        cache_page.locator('#vault-workspace').wait_for(state='visible')
+                        # The standalone Back link must return the Budget document, not Vault HTML.
+                        cache_page.locator('#vault-back').click()
+                        cache_page.locator('#app').wait_for(state='visible')
+                        assert cache_page.locator('#vault-app').count() == 0
+                        # Verify the two separate offline shell keys after both navigations.
+                        assert cache_page.evaluate("""async () => {
+                            const cache = await caches.open('personal-financial-v2-shell-v6');
+                            const index = await cache.match(new URL('./index.html',location.href));
+                            const vault = await cache.match(new URL('./vault.html',location.href));
+                            return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
+                        }""")
+                        cache_context.set_offline(True)
+                        cache_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
+                        cache_page.locator('#vault-workspace').wait_for(state='visible')
+                        cache_page.goto(local_prefix + 'dist-site/index.html?preview=1')
+                        cache_page.locator('.app-shell').wait_for()
+                        assert cache_page.locator('#vault-app').count() == 0
+                    finally:
+                        cache_context.close()
+
+                check_ui('real service worker keeps Budget and Vault routes separate online and offline', vault_cache_check)
 
                 results.extend(ui_results)
                 ui_context.close()
