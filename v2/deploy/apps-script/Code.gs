@@ -1167,7 +1167,7 @@ var BudgetV2 = (() => {
   // src/apps-script/protocol.ts
   function parseApiRequest(input) {
     const envelope = record(input), password = envelope.password;
-    requireValid(typeof password === "string" && password.length >= 16 && password.length <= 256, "password-required");
+    requireValid(typeof password === "string" && password.length > 0, "password-required");
     const { password: _password, ...body } = envelope;
     return { ...parseAction(body), password };
   }
@@ -1210,7 +1210,6 @@ var BudgetV2 = (() => {
   var TABS = ["Accounts", "Transactions", "Ledger", "ChangeLog", "Operations", "Config", "FinancialConfig"];
   var ACTOR = "owner";
   var PASSWORD_PROPERTY = "BUDGET_V2_STAGING_PASSWORD";
-  var PUBLIC_SYNTHETIC_FLAG = "BUDGET_V2_PUBLIC_SYNTHETIC";
   var props = () => PropertiesService.getScriptProperties();
   var hex = (a) => a.map((n) => (n < 0 ? n + 256 : n).toString(16).padStart(2, "0")).join("");
   var sha256 = (s) => hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
@@ -1320,12 +1319,11 @@ var BudgetV2 = (() => {
   }
   function passwordConfigured() {
     const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
-    return p.getProperty(PUBLIC_SYNTHETIC_FLAG) !== "enabled" && typeof secret === "string" && secret.length >= 16 && secret.length <= 256;
+    return typeof secret === "string" && secret.length > 0;
   }
   function requireStagingPassword(password) {
     const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
-    requireValid(p.getProperty(PUBLIC_SYNTHETIC_FLAG) !== "enabled", "anonymous-access-must-be-disabled");
-    requireValid(typeof secret === "string" && secret.length >= 16 && secret.length <= 256, "password-not-configured");
+    requireValid(typeof secret === "string" && secret.length > 0, "password-not-configured");
     const expected = sha256(secret), actual = sha256(password);
     let diff = 0;
     for (let i = 0; i < 64; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
