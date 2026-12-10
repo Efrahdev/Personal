@@ -105,7 +105,7 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
+      name: budget-v2-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy Budget V2 frontend
