@@ -16,7 +16,9 @@ const ENDPOINT_KEY='budget.v2.endpoint';
 const previewMode=new URLSearchParams(window.location.search).get('preview')==='1';
 let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
-let environment='',view='overview',editingId:string|null=null;
+const views=['overview','transactions','cards','wealth','setup'];
+const requestedView=new URLSearchParams(location.search).get('view')||'';
+let environment='',view=views.includes(requestedView)?requestedView:'overview',editingId:string|null=null;
 let connecting=false,busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined,startupStage='Starting Budget V2';
 let lastReport:ReturnType<typeof buildReport>|null=null;
 
@@ -80,8 +82,26 @@ function navButton(key:string,label:string,icon:string){
 const icons={overview:'◫',transactions:'≡',cards:'▣',wealth:'◇',setup:'⚙'};
 let vaultFrame:HTMLIFrameElement|null=null;
 function vaultLink(){return '<button type="button" class="nav-item vault-link" data-act="open-vault"><span class="nav-icon" aria-hidden="true">▤</span><span>Vault</span></button>';}
+const PRIVATE_VAULT_URL_KEY='budget.v2.privateVaultUrl';
+function privateVaultUrl(value:string):string{
+ const url=new URL(value.trim());
+ if(url.protocol!=='https:'||url.hostname!=='script.google.com'||!/^\/macros\/s\/[^/]+\/exec$/.test(url.pathname)||url.search||url.hash||url.username||url.password)throw new Error('invalid-private-vault-url');
+ return url.href;
+}
+function configurePrivateVault():string|null{
+ const value=window.prompt('Enter the separate, owner-only Google Apps Script Vault URL (ending in /exec). Do not use the financial endpoint.',localStorage.getItem(PRIVATE_VAULT_URL_KEY)||'');
+ if(value===null)return null;
+ try{const url=privateVaultUrl(value);localStorage.setItem(PRIVATE_VAULT_URL_KEY,url);return url;}
+ catch{window.alert('Use the private Vault Apps Script /exec URL.');return null;}
+}
 function openVault(){
  if(!model||(!previewMode&&(!api||!replica)))return;
+ if(!previewMode){
+  let url:string|null=null;
+  try{url=privateVaultUrl(localStorage.getItem(PRIVATE_VAULT_URL_KEY)||'');}catch{url=configurePrivateVault();}
+  if(url)window.open(url,'_blank','noopener,noreferrer');
+  return;
+ }
  if(!vaultFrame){
   const frame=document.createElement('iframe');frame.id='vault-frame';frame.title='Budget Vault';
   frame.setAttribute('sandbox','allow-scripts');
@@ -100,6 +120,7 @@ function disposeVault(){vaultFrame?.remove();vaultFrame=null;root!.hidden=false;
 window.addEventListener('message',event=>{
  if(!vaultFrame||event.source!==vaultFrame.contentWindow||event.origin!=='null')return;
  if(event.data==='budget-vault:back')returnToBudget();
+ if(event.data?.type==='budget-vault:navigate'&&typeof event.data.view==='string'&&views.includes(event.data.view)){view=event.data.view;returnToBudget();render();}
 });
 function renderConnect(){
  root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">PASSWORD-PROTECTED STAGING</div><h1>Unlock your workspace.</h1><p class="connect-copy">Enter your staging password. No email, verification code or account registration.</p><form data-form="endpoint" class="stack">'+(endpoint?'<details><summary>Staging connection</summary>':'')+'<label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label>'+(endpoint?'</details>':'')+'<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary" type="submit">Unlock workspace</button>'+(syncError?'<p class="error-text" role="alert">'+html(syncError==='incorrect-password'?'Incorrect password.':syncError)+'</p>':'')+'<p class="form-hint">The password is kept in memory only and is not saved by Budget V2.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic staging · Google Sheets authoritative</div></section></main>';
@@ -186,7 +207,7 @@ function renderSetup(report:ReturnType<typeof buildReport>):string{
  if(!model)return '';
  const expense=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived),wealth=[...model.accounts.values()].filter(a=>(a.kind==='asset'||a.kind==='liability')&&!a.archived),cards=wealth.filter(a=>a.purpose==='card');
  const budgetReady=!!(report&&report.kind==='ready'),unknown=report&&report.kind==='ready'?report.report.wealth.unknownAccounts:[];
- return '<section class="panel"><div class="eyebrow">CONFIGURATION</div><h2>Financial foundations</h2><p>V2 keeps transactions, configuration and derived reports separate. A report is released only when both journal and configuration streams share a consistent server snapshot.</p><div class="setup-grid"><article><span class="setup-count">'+expense.length+'</span><strong>Expense categories</strong><span>Budget allocations are stored as versioned snapshots.</span><button class="text-button" data-act="open-budget">Configure budget</button></article><article><span class="setup-count">'+wealth.length+'</span><strong>Balance accounts</strong><span>'+(unknown?.length?unknown.length+' account positions still need evidence.':'Account policies are configured.')+' Opening-balance capture and reconciliation are not yet available in this prototype.</span><button class="text-button" data-view="wealth">Review wealth</button></article><article><span class="setup-count">'+cards.length+'</span><strong>Credit cards</strong><span>Statement windows and due dates are explicit, never inferred. Card-rule editing is not yet available in this prototype.</span><button class="text-button" data-view="cards">Review statements</button></article></div></section><section class="panel"><div class="eyebrow">'+(previewMode?'PROTOTYPE PREVIEW':'STAGING SERVICE')+'</div><h2>'+(previewMode?'No backend connection':'Connection details')+'</h2><p>'+(previewMode?'This mode uses in-memory synthetic data only. No Apps Script, Google Sheets or IndexedDB connection is active.':'The browser replica is local; Google Sheets remains the authoritative financial store.')+'</p><div class="account-row"><span>Environment</span><strong>'+html(environment)+'</strong></div><div class="account-row"><span>Schema</span><strong>v2-finance-2</strong></div><div class="account-row"><span>Journal cursor</span><strong>'+model.cut.journalSeq+'</strong></div><div class="account-row"><span>Configuration cursor</span><strong>'+model.cut.configSeq+'</strong></div><div class="account-row"><span>Accounts loaded</span><strong>'+model.accounts.size+'</strong></div><div class="account-row"><span>Budget status</span><strong>'+(budgetReady?'Configured':'Not configured')+'</strong></div>'+(previewMode?'':'<button class="secondary" data-act="change-endpoint">Change staging endpoint</button>')+'</section>';
+ return '<section class="panel"><div class="eyebrow">CONFIGURATION</div><h2>Financial foundations</h2><p>V2 keeps transactions, configuration and derived reports separate. A report is released only when both journal and configuration streams share a consistent server snapshot.</p><div class="setup-grid"><article><span class="setup-count">'+expense.length+'</span><strong>Expense categories</strong><span>Budget allocations are stored as versioned snapshots.</span><button class="text-button" data-act="open-budget">Configure budget</button></article><article><span class="setup-count">'+wealth.length+'</span><strong>Balance accounts</strong><span>'+(unknown?.length?unknown.length+' account positions still need evidence.':'Account policies are configured.')+' Opening-balance capture and reconciliation are not yet available in this prototype.</span><button class="text-button" data-view="wealth">Review wealth</button></article><article><span class="setup-count">'+cards.length+'</span><strong>Credit cards</strong><span>Statement windows and due dates are explicit, never inferred. Card-rule editing is not yet available in this prototype.</span><button class="text-button" data-view="cards">Review statements</button></article></div></section><section class="panel"><div class="eyebrow">'+(previewMode?'PROTOTYPE PREVIEW':'STAGING SERVICE')+'</div><h2>'+(previewMode?'No backend connection':'Connection details')+'</h2><p>'+(previewMode?'This mode uses in-memory synthetic data only. No Apps Script, Google Sheets or IndexedDB connection is active.':'The browser replica is local; Google Sheets remains the authoritative financial store.')+'</p><div class="account-row"><span>Environment</span><strong>'+html(environment)+'</strong></div><div class="account-row"><span>Schema</span><strong>v2-finance-2</strong></div><div class="account-row"><span>Journal cursor</span><strong>'+model.cut.journalSeq+'</strong></div><div class="account-row"><span>Configuration cursor</span><strong>'+model.cut.configSeq+'</strong></div><div class="account-row"><span>Accounts loaded</span><strong>'+model.accounts.size+'</strong></div><div class="account-row"><span>Budget status</span><strong>'+(budgetReady?'Configured':'Not configured')+'</strong></div>'+(previewMode?'':'<button class="secondary" data-act="change-endpoint">Change staging endpoint</button> <button class="secondary" data-act="configure-vault">Configure private Vault link</button>')+'</section>';
 }
 function renderBudgetDialog(report:ReturnType<typeof buildReport>):string{
  if(!model)return '';
@@ -369,6 +390,7 @@ root.addEventListener('click',event=>{
   renderConnect();return;
  }
  if(action==='open-vault'){openVault();return;}
+ if(action==='configure-vault'&&!previewMode){configurePrivateVault();return;}
  if(action==='return-connection'||action==='lock'){changeConnection();return;}
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}

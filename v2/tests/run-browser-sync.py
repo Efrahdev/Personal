@@ -143,7 +143,20 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     vault_page.on('pageerror', lambda error: page_errors.append(str(error)))
                     try:
                         vault_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
-                        assert vault_page.locator('#vault-count').inner_text() == '3 records'
+                        assert vault_page.locator('#vault-count').inner_text() == '75 records'
+                        assert vault_page.locator('.vault-card-tile').count() == 9
+                        assert vault_page.locator('#vault-stat-cards').inner_text() == '9'
+                        assert vault_page.locator('#vault-stat-banks').inner_text() == '9'
+                        assert vault_page.locator('#vault-stat-personal').inner_text() == '57'
+                        vault_page.set_viewport_size({'width':1695,'height':876})
+                        assert vault_page.locator('.vault-grid').first.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
+                        assert vault_page.locator('.vault-sidebar').evaluate('el => Math.round(el.getBoundingClientRect().width)') == 298
+                        assert vault_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                        vault_page.screenshot(path=str(root / 'dist-site' / 'vault-reference-desktop.png'))
+                        vault_page.set_viewport_size({'width':390,'height':844})
+                        assert vault_page.locator('.vault-grid').first.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 1
+                        assert vault_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                        vault_page.screenshot(path=str(root / 'dist-site' / 'vault-reference-mobile.png'))
                         assert vault_page.locator('.vault-field').count() == 0
                         vault_page.locator('.vault-record button').first.click()
                         assert vault_page.locator('.vault-field').count() >= 9
@@ -162,8 +175,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                             const meta = 'meta.' + btoa(JSON.stringify({v:2,mode:'open'}));
                             return ['ID,Encrypted data,Saved at','_meta,'+meta+',demo',id+',v1.'+b64(iv)+'.'+b64(ciphertext)+',demo'].join('\u005cn');
                         }""")
+                        assert vault_page.locator('#vault-file').count() == 0
+                        vault_page.add_init_script(
+                            "window.__vaultReads=0; window.google={script:{run:{withSuccessHandler(ok){return {withFailureHandler(fail){return {getVaultCsv(){window.__vaultReads++;ok(" + json.dumps(fixture) + ");}}}}}}}};"
+                        )
+                        vault_page.bring_to_front()
+                        vault_page.goto(local_prefix + 'dist-private-vault/Vault.html')
                         before = vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])')
-                        vault_page.locator('#vault-file').set_input_files({'name':'vault.csv','mimeType':'text/csv','buffer':fixture.encode()})
                         vault_page.locator('#vault-workspace').wait_for(state='visible')
                         assert vault_page.locator('#vault-count').inner_text() == '1 records'
                         assert 'literal note' not in vault_page.locator('body').inner_text()
@@ -174,43 +192,25 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert vault_page.locator('#vault-workspace').is_hidden()
                         assert vault_page.locator('.vault-record').count() == 0
                         assert vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])') == before
-                        # Reopen without reselecting the CSV after a manual lock.
                         vault_page.locator('#vault-reopen').click()
                         vault_page.locator('#vault-workspace').wait_for(state='visible')
                         assert vault_page.locator('#vault-count').inner_text() == '1 records'
-                        # Actual Budget navigation, in the same tab, with an imported legacy fixture.
-                        # Preview host loads the real viewer only for the synthetic import test.
+                        assert vault_page.evaluate('window.__vaultReads') == 2
                         ui_page.bring_to_front()
                         original_url = ui_page.url
                         link.click()
                         frame = ui_page.frame_locator('#vault-frame')
                         frame.locator('#vault-workspace').wait_for(state='visible')
                         assert ui_page.locator('#app').is_hidden()
-                        ui_page.locator('#vault-frame').evaluate("(el) => {el.src='./vault.html'}")
-                        frame.locator('#vault-file').wait_for(state='visible')
-                        frame.locator('#vault-file').set_input_files({'name':'vault.csv','mimeType':'text/csv','buffer':fixture.encode()})
-                        frame.locator('#vault-workspace').wait_for(state='visible')
-                        assert frame.locator('#vault-count').inner_text() == '1 records'
-                        frame.locator('.vault-record button').click()
-                        assert '<b>literal note</b>' in frame.locator('body').inner_text()
-                        for _ in range(3):
-                            frame.locator('#vault-back').click()
-                            ui_page.locator('#app').wait_for(state='visible')
-                            assert ui_page.url == original_url
-                            assert ui_page.locator('#vault-frame').is_hidden()
-                            assert frame.locator('.vault-field').count() == 0
-                            link.click()
-                            frame.locator('#vault-workspace').wait_for(state='visible')
-                            assert frame.locator('#vault-count').inner_text() == '1 records'
-                            assert frame.locator('#vault-file').is_hidden()
-                            assert ui_page.url == original_url
+                        assert frame.locator('#vault-count').inner_text() == '75 records'
                         frame.locator('#vault-back').click()
                         ui_page.locator('#app').wait_for(state='visible')
+                        assert ui_page.url == original_url
 
                     finally:
                         vault_page.close()
 
-                check_ui('Vault import survives three Budget navigation round trips without reimport or storage', vault_check)
+                check_ui('Private Vault rereads sheet on reopen; public preview accepts no private CSV', vault_check)
 
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
@@ -247,7 +247,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v6');
+                            const cache = await caches.open('personal-financial-v2-shell-v8');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
