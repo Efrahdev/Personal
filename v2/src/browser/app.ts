@@ -18,7 +18,7 @@ const previewMode=new URLSearchParams(window.location.search).get('preview')==='
 let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
 let environment='',view='overview',loginStep:'endpoint'|'email'|'code'='endpoint',emailValue='',editingId:string|null=null;
-let busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined;
+let busy=false,syncError='',notice='',lastSync=0,syncTimer:number|undefined,startupStage='Starting Budget V2';
 let lastReport:ReturnType<typeof buildReport>|null=null;
 
 const html=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -90,7 +90,10 @@ function renderConnect(){
  '<div class="connect-foot"><span class="status-dot"></span>Staging only · Google Sheets remains authoritative · No paid infrastructure</div></section></main>';
 }
 function renderLoading(){
- root!.innerHTML='<main class="loading-shell"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="loader"></div><h2>Opening your financial workspace</h2><p>Verifying the staging service and restoring the last consistent local copy.</p></main>';
+ root!.innerHTML='<main class="loading-shell"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="loader"></div><h2>Opening your financial workspace</h2><p>'+html(startupStage)+'</p></main>';
+}
+function renderStartupFailure(){
+ root!.innerHTML='<main class="loading-shell"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><section class="startup-error" role="alert"><div class="eyebrow">STARTUP INTERRUPTED</div><h2>Budget V2 could not finish opening.</h2><p><strong>Last stage:</strong> '+html(startupStage)+'</p><p><strong>Technical result:</strong> <code>'+html(syncError)+'</code></p><p>Your staging workbook and saved browser data have not been cleared. Do not reinstall the backend or delete browser storage.</p><div class="startup-actions"><button type="button" class="primary" data-act="retry-startup">Retry connection</button><button type="button" class="secondary" data-act="return-login">Return to sign-in</button></div></section></main>';
 }
 function bar(value:number,maximum:number){const pct=maximum>0?Math.max(0,Math.min(100,value/maximum*100)):0;return '<span class="bar-track"><span class="bar-fill" style="width:'+pct.toFixed(1)+'%"></span></span>';}
 function renderMetric(label:string,value:string,sub:string,tone=''){
@@ -212,20 +215,21 @@ function renderWorkspace(){
 }
 function render(){
  if(previewMode){if(!model){renderLoading();return;}renderWorkspace();return;}
+ if(syncError&&!model){renderStartupFailure();return;}
  if(!api||!replica){renderConnect();return;}
  if(!model){renderLoading();return;}
  renderWorkspace();
 }
 function showNotice(message:string){notice=message;render();window.setTimeout(()=>{if(notice===message){notice='';render();}},3500);}
 async function connectWithSession(token:string,expiresAt:number){
+ startupStage='Verifying the staging service';render();
  api=new BudgetApi(endpoint,token);
  const status=await api.health() as Record<string,unknown>;
  requireStatus(status);
  environment=String(status.environment);
+ startupStage='Opening the local financial database';render();
  replica=await FinancialReplica.open(environment,'owner');
  await syncNow();
- if(syncTimer!==undefined)window.clearInterval(syncTimer);
- syncTimer=window.setInterval(()=>{void syncNow();},30000);
 }
 function requireStatus(status:Record<string,unknown>){
  if(status.schema!=='v2-finance-2'||typeof status.environment!=='string'||!status.environment.startsWith('staging-')||status.configured!==true)throw new ApiError('wrong-staging-environment');
@@ -241,15 +245,17 @@ async function restoreSession(){
   syncError=e instanceof ApiError?e.code:'connection-failed';render();return true;
  }
 }
-async function syncNow(){
- if(!api||!replica||busy)return;
- busy=true;syncError='';render();
+async function syncNow():Promise<boolean>{
+ if(!api||!replica||busy)return false;
+ busy=true;syncError='';startupStage='Checking pending local transactions';render();
+ let succeeded=false;
  try{
   for(const p of await replica.pendingJournal()){
    const result=await api.commitJournal(p.command);
    if(result.status==='committed')await replica.acknowledgeJournal(result);
    else throw new ApiError(result.status==='conflict'?'transaction-conflict':result.code);
   }
+  startupStage='Checking pending local configuration';
   for(const p of await replica.pendingConfig()){
    const result=await api.commitConfiguration(p.command);
    if(result.status==='committed')await replica.acknowledgeConfig(result);
@@ -257,20 +263,27 @@ async function syncNow(){
   }
   let caughtUp=false;
   for(let page=0;page<25;page++){
+   startupStage='Fetching the consistent snapshot from Google Sheets';
    const cursor=await replica.cursors(),snapshot=await api.snapshot(cursor.journal,cursor.configuration,200);
+   startupStage='Applying the snapshot to the local financial database';
    await replica.applySnapshot(snapshot,cursor.journal,cursor.configuration);
    const next=await replica.cursors();
    if(next.journal===snapshot.basis.journalSeq&&next.configuration===snapshot.basis.configSeq){caughtUp=true;break;}
    if(next.journal===cursor.journal&&next.configuration===cursor.configuration)throw new ApiError('sync-made-no-progress');
   }
   if(!caughtUp)throw new ApiError('sync-backlog');
-  model=await replica.model();lastSync=Date.now();
+  startupStage='Restoring the financial workspace';
+  model=await replica.model();
+  if(!model)throw new ApiError('consistent-snapshot-not-available');
+  lastSync=Date.now();startupStage='Ready';succeeded=true;
+  if(syncTimer===undefined)syncTimer=window.setInterval(()=>{void syncNow();},30000);
  }catch(e){
   syncError=e instanceof ApiError?e.code:e instanceof Error?e.message:'sync-failed';
   if(e instanceof ApiError&&['signed-out','invalid-session'].includes(e.code)){
    sessionStorage.removeItem(SESSION_KEY);api=null;replica.close();replica=null;model=null;loginStep='email';
   }
  }finally{busy=false;render();}
+ return succeeded;
 }
 function updateEntryFields(){
  const form=document.querySelector<HTMLFormElement>('[data-form="entry"]');if(!form)return;
@@ -335,6 +348,17 @@ root.addEventListener('click',event=>{
  const action=button.dataset.act;
  if(button.dataset.view){view=button.dataset.view;render();return;}
  if(action==='sync'){void syncNow();return;}
+  if(action==='retry-startup'){
+   syncError='';
+   if(api&&replica){void syncNow();return;}
+   const raw=sessionStorage.getItem(SESSION_KEY);
+   if(!raw){loginStep='email';renderConnect();return;}
+   void (async()=>{try{const saved=JSON.parse(raw) as SavedSession;if(saved.expiresAt<=Date.now()||saved.endpoint!==endpoint)throw new ApiError('session-expired');await connectWithSession(saved.token,saved.expiresAt);}catch(e){syncError=e instanceof ApiError?e.code:e instanceof Error?e.message:'connection-failed';render();}})();return;
+  }
+  if(action==='return-login'){
+   if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
+   sessionStorage.removeItem(SESSION_KEY);api=null;replica?.close();replica=null;model=null;syncError='';loginStep='email';renderConnect();return;
+  }
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}
  if(action==='delete'){const idValue=button.dataset.id;if(idValue)void deleteEntry(idValue).catch(e=>showNotice(e instanceof Error?e.message:'delete-failed'));return;}
