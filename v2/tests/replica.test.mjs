@@ -15,3 +15,12 @@ test('snapshot parser rejects mixed cuts, bad cursors and unknown fields',()=>{
  assert.throws(()=>parseSnapshot({...input,extra:true},0,0));
  assert.throws(()=>parseSnapshot(input,1,0));
 });
+
+test('snapshot accepts valid observation commands regardless of JSON object key order',()=>{
+ const observationCommand={operationId:'observation-1',expectedVersion:0,value:{kind:'observation',equityAccount:'equity',observation:{id:'observation-1',accountId:'bank',date:'2026-12-09',capturedAt:'2026-12-09T01:00:00.000Z',coveredThroughSeq:0,observed:1000}}};
+ const observationConfig={seq:1,version:1,actor:'owner',hash:'b'.repeat(64),command:observationCommand,recordedAt:'2026-12-09T01:00:00.000Z',journalBasis:0,journalSeq:1};
+ const observationAccounts=[{id:'bank',kind:'asset',name:'Bank',archived:false,version:1},{id:'equity',kind:'equity',name:'Opening equity',archived:false,version:1}];
+ const reconciliation={transactionId:'observation-1',revision:1,commitSeq:1,recordedAt:'2026-12-09T01:00:00.000Z',status:'active',event:{id:'observation-1',kind:'reconciliation',date:'2026-12-09',amount:1000,debitAccount:'bank',creditAccount:'equity'},lines:[{accountId:'bank',side:'debit',amount:1000},{accountId:'equity',side:'credit',amount:1000}]};
+ const snapshot={status:'ok',basis:{journalSeq:1,configSeq:1},accounts:observationAccounts,journal:{status:'ok',changes:[reconciliation],nextCursor:1,hasMore:false},configuration:{changes:[observationConfig],nextCursor:1,hasMore:false}};
+ const parsed=parseSnapshot(snapshot,0,0);assert.equal(parsed.configuration.changes[0].command.value.kind,'observation');
+});
