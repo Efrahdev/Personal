@@ -135,6 +135,50 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 check_ui('mobile navigation and narrow viewport avoid horizontal overflow', mobile_check)
 
+                def vault_check():
+                    link = ui_page.locator('.mobile-nav .vault-link')
+                    assert link.get_attribute('href') == './vault.html?preview=1'
+                    vault_page = ui_context.new_page()
+                    vault_page.route('**/*', route_ui)
+                    vault_page.on('pageerror', lambda error: page_errors.append(str(error)))
+                    try:
+                        vault_page.goto(local_prefix + 'dist-site/vault.html?preview=1')
+                        assert vault_page.locator('#vault-count').inner_text() == '3 records'
+                        assert vault_page.locator('.vault-field').count() == 0
+                        vault_page.locator('.vault-record button').first.click()
+                        assert vault_page.locator('.vault-field').count() >= 9
+                        vault_page.locator('#vault-search').fill('Sample savings')
+                        assert vault_page.locator('.vault-record').count() == 1
+                        assert vault_page.locator('.vault-field').count() == 0
+                        vault_page.goto(local_prefix + 'dist-site/vault.html')
+                        fixture = vault_page.evaluate("""async () => {
+                            const enc = new TextEncoder();
+                            const b64 = bytes => btoa(String.fromCharCode(...bytes));
+                            const hash = await crypto.subtle.digest('SHA-256',enc.encode('budget-tracker/open-vault/v1'));
+                            const key = await crypto.subtle.importKey('raw',hash,'AES-GCM',false,['encrypt']);
+                            const id = 'synthetic-vault-1', iv = crypto.getRandomValues(new Uint8Array(12));
+                            const record = {t:'personal',c:['Synthetic item','demo identifier','<b>literal note</b>']};
+                            const ciphertext = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},key,enc.encode(JSON.stringify(record))));
+                            const meta = 'meta.' + btoa(JSON.stringify({v:2,mode:'open'}));
+                            return ['ID,Encrypted data,Saved at','_meta,'+meta+',demo',id+',v1.'+b64(iv)+'.'+b64(ciphertext)+',demo'].join('\u005cn');
+                        }""")
+                        before = vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])')
+                        vault_page.locator('#vault-file').set_input_files({'name':'vault.csv','mimeType':'text/csv','buffer':fixture.encode()})
+                        vault_page.locator('#vault-workspace').wait_for(state='visible')
+                        assert vault_page.locator('#vault-count').inner_text() == '1 records'
+                        assert 'literal note' not in vault_page.locator('body').inner_text()
+                        vault_page.locator('.vault-record button').click()
+                        assert '<b>literal note</b>' in vault_page.locator('body').inner_text()
+                        assert vault_page.locator('.vault-field dd b').count() == 0
+                        vault_page.locator('#vault-lock').click()
+                        assert vault_page.locator('#vault-workspace').is_hidden()
+                        assert vault_page.locator('.vault-record').count() == 0
+                        assert vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])') == before
+                    finally:
+                        vault_page.close()
+
+                check_ui('Vault preview and local legacy import reveal safely, lock and never persist', vault_check)
+
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
                     ui_page.unroute('**/*', route_ui)
