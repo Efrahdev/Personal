@@ -1,5 +1,5 @@
 import { canLinkVaultFile, chooseVaultFile, readVaultFile, rememberVaultFile, savedVaultFile, forgetVaultFile, type VaultFileHandle } from './vault-file-reference.js';
-import { renderV1Shell, folded, icon } from './v1-shell.js';
+import { renderV1Shell, folded, icon, cycleLabel } from './v1-shell.js';
 import { BudgetApi, ApiError } from './api.js';
 import { FinancialReplica, type ReplicaModel } from './financial-replica.js';
 import { parseINR } from '../domain/money.js';
@@ -73,6 +73,15 @@ function periods(){
  const current=cycleContaining(today(),25),items=new Map([[current.id,current]]);
  if(model){for(const r of currentRevisions(model.journal)){const p=cycleContaining(r.event.date,25);items.set(p.id,p);}
  for(const c of model.configuration){const v=c.command.value;if(v.kind==='budget')items.set(v.snapshot.period.id,v.snapshot.period);}}
+ const keys=[...items.keys()].sort(),first=keys[0]??current.id,last=keys[keys.length-1]??current.id;
+ const ordinal=(key:string)=>Number(key.slice(0,4))*12+Number(key.slice(5,7))-1;
+ const lower=ordinal(first),upper=Math.max(ordinal(last),ordinal(current.id)+1);
+ // Expose empty cycles as navigation targets, not invented historical budgets.
+ // The cap prevents pathological imported date ranges from locking the interface.
+ for(let i=Math.max(lower,upper-239);i<=upper;i++){
+  const y=Math.floor(i/12),m=i%12+1;
+  const p=cycleContaining(calendarDate(String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-01'),25);items.set(p.id,p);
+ }
  return [...items.values()].sort((a,b)=>a.id.localeCompare(b.id));
 }
 function chosenPeriod(){const ps=periods();return ps.find(p=>p.id===selectedCycle)??cycleContaining(today(),25);}
@@ -220,7 +229,7 @@ function renderOverview(report:ReturnType<typeof buildReport>):string{
  const width=budget===null?0:budget>0?Math.max(0,Math.min(100,spent/budget*100)):spent>0?100:0;
  const m=(n:number|null)=>n===null?'—':moneyShown?fmt(n):'₹XXX';
  const cell=(label:string,value:string,t='')=>'<div class="ovb-c"><span class="ovb-cl">'+label+'</span><span class="ovb-cv num '+t+'">'+value+'</span></div>';
- const summary='<section class="card ovb"><div class="ovb-top"><span class="ovb-eye">'+html(p.id)+'</span><span class="ovb-day">'+(p.end<today()?'Closed':'Day '+Math.max(1,Math.round(elapsed*((Date.parse(p.end)-Date.parse(p.start))/86400000+1))))+'</span></div><div class="ovb-meter"><i class="'+tone+'" style="width:'+width+'%"></i><b class="pace" style="left:'+(elapsed*100)+'%"></b></div><div class="ovb-grid">'+cell('Budget',m(budget))+cell('Spent',m(spent),tone)+cell(left!==null&&left<0?'Over':'Left',m(left===null?null:Math.abs(left)),left!==null&&left<0?'neg':'pos')+cell('Income',m(r.totals.income))+cell('Saved',m(saved),saved<0?'neg':'pos')+cell('Saved %',moneyShown&&r.totals.income>0?(saved/r.totals.income*100).toFixed(1)+'%':'—')+'</div></section>';
+ const summary='<section class="card ovb"><div class="ovb-top"><span class="ovb-eye">'+html(cycleLabel(p))+'</span><span class="ovb-day">'+(p.end<today()?'Closed':'Day '+Math.max(1,Math.round(elapsed*((Date.parse(p.end)-Date.parse(p.start))/86400000+1))))+'</span></div><div class="ovb-meter"><i class="'+tone+'" style="width:'+width+'%"></i><b class="pace" style="left:'+(elapsed*100)+'%"></b></div><div class="ovb-grid">'+cell('Budget',m(budget))+cell('Spent',m(spent),tone)+cell(left!==null&&left<0?'Over':'Left',m(left===null?null:Math.abs(left)),left!==null&&left<0?'neg':'pos')+cell('Income',m(r.totals.income))+cell('Saved',m(saved),saved<0?'neg':'pos')+cell('Saved %',moneyShown&&r.totals.income>0?(saved/r.totals.income*100).toFixed(1)+'%':'—')+'</div></section>';
  const fig=(l:string,v:number|null,sub='')=>'<span class="ovw-f"><span class="ovw-fl">'+l+'</span><b class="num">'+m(v)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span>';
  const wealth='<div class="ovw"><button class="ovw-hit" type="button" data-view="wealth" aria-label="Open Wealth"></button><span class="ovw-ic">'+icon('i-wealth')+'</span><span class="ovw-m"><span class="ovw-l">Net worth</span><b class="ovw-v num">'+m(w.ownerNetWorth)+'</b></span><span class="ovw-acts"><button class="ovw-eye" data-act="money-eye" type="button" aria-pressed="'+moneyShown+'" aria-label="'+(moneyShown?'Hide amounts':'Show amounts')+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3.1"/>'+(!moneyShown?'<path d="M4 4l16 16"/>':'')+'</svg></button><span class="ovw-go">'+icon('i-right')+'</span></span><span class="ovw-figs">'+fig('Liquid money',w.availableLiquid)+fig('Liabilities',-w.netLiabilities)+fig('Gross assets',w.liquidAssets+w.nonLiquidAssets)+'</span></div>';
  const tiles=b.rows.map(row=>{
@@ -377,7 +386,7 @@ function renderWorkspace(){
  const p=chosenPeriod(),days=(Date.parse(p.end)-Date.parse(p.start))/86400000+1,day=Math.floor((Date.parse(today())-Date.parse(p.start))/86400000)+1;
  const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):view==='setup'?renderSetup(report):view==='trend'?renderTrend():view==='disc'?renderDiscretionary():'<section class="card empty"><h2>'+html(({notes:'Notes',read:'Reader',contacts:'Contacts',trend:'Trend',disc:'Discretionary'} as Record<string,string>)[view]||'Section')+'</h2><p>This V1 section is not connected to a V2 data service yet.</p></section>';
  document.body.dataset.view=view==='transactions'?'entries':view;
- root!.innerHTML=renderV1Shell({view,period:p,periods:periods(),day:day<1?'Not started':day>days?'Closed':'Day '+day+' / '+days,progress:Math.max(0,Math.min(100,day/days*100)),status:previewMode?'Synthetic preview':busy?'Synchronising':syncError||'All changes synced',preview:previewMode,busy,more:moreOpen,theme:theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),content,dialogs:renderEntryDialog()+renderBudgetDialog(report),notice:notice||syncError});
+ root!.innerHTML=renderV1Shell({view,period:p,periods:periods(),currentCycle:cycleContaining(today(),25).id,day:day<1?'Not started':day>days?'Closed':'Day '+day+' of '+days,progress:Math.max(0,Math.min(100,day/days*100)),status:previewMode?'Synthetic preview':busy?'Synchronising':syncError||'All changes synced',preview:previewMode,busy,more:moreOpen,theme:theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),content,dialogs:renderEntryDialog()+renderBudgetDialog(report),notice:notice||syncError});
  if(view==='transactions')applyTransactionFilters();
 }
 function render(){
