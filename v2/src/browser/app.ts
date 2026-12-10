@@ -457,7 +457,7 @@ async function saveBudget(form:HTMLFormElement){
 }
 root.addEventListener('click',event=>{
  const target=event.target as HTMLElement,button=target.closest<HTMLElement>('[data-act],[data-view]');
- if(!button)return;
+ if(!button||!root.contains(button))return;
  const action=button.dataset.act;
  if(button.dataset.view){event.preventDefault();view=button.dataset.view;moreOpen=false;render();return;}
  if(action==='sync'){void syncNow();return;}
