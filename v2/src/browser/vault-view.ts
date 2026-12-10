@@ -1,37 +1,20 @@
-import {openVaultExport,parseVaultExport,VAULT_COLUMNS,type VaultExport,type VaultRecord} from './legacy-vault.js';
-
+import {VAULT_COLUMNS,type VaultRecord} from './legacy-vault.js';
 function get<T extends HTMLElement>(id:string):T{const e=document.getElementById(id);if(!e)throw new Error('vault-page-missing');return e as T;}
-const input=get<HTMLInputElement>('vault-file'),pass=get<HTMLInputElement>('vault-password'),passPanel=get('vault-passphrase'),status=get('vault-status'),workspace=get('vault-workspace'),importPanel=get('vault-import'),groups=get('vault-groups'),search=get<HTMLInputElement>('vault-search'),mode=get('vault-mode'),count=get('vault-count');
+const workspace=get('vault-workspace'),importPanel=get('vault-import'),groups=get('vault-groups'),search=get<HTMLInputElement>('vault-search'),mode=get('vault-mode'),count=get('vault-count');
 const preview=new URLSearchParams(location.search).get('preview')==='1';
-const embedded=window.parent!==window,reopen=get<HTMLButtonElement>('vault-reopen');
-let pending:VaultExport|null=null,records:VaultRecord[]=[],epoch=0,opened=false,lastActivity=0,screenVisible=true,manuallyLocked=false;
+const embedded=window.parent!==window;
+let records:VaultRecord[]=[],opened=false,lastActivity=0;
 const expanded=new Set<string>();
 const titles=new Map<string,string>([['cards','Credit cards'],['banks','Savings accounts'],['personal','Personal information']]);
 const text=(v:unknown):string=>v===null||v===undefined?'':typeof v==='object'?JSON.stringify(v):String(v);
 function make(tag:string,value?:string,className?:string):HTMLElement{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(className)e.className=className;return e;}
-function report(message:string){status.textContent=message;}
 function hideDetails(){expanded.clear();renderRecords();}
-function clearVault(message='Vault locked.',forget=false){
- epoch++;if(forget)pending=null;records=[];expanded.clear();opened=false;input.value='';pass.value='';search.value='';passPanel.hidden=pending?.meta.v!==1;reopen.hidden=pending?.meta.v!==2;groups.replaceChildren();workspace.hidden=true;importPanel.hidden=false;report(message);
-}
-function hideVault(){
- screenVisible=false;
- if(preview){hideDetails();return;}
- clearVault('Vault retained for this session.');
-}
-function showVault(){
- screenVisible=true;
- if(preview){hideDetails();return;}
- if(pending?.meta.v===2&&!opened&&!manuallyLocked)void unlock();
-}
 get('vault-back').addEventListener('click',event=>{
  if(!embedded)return;
- event.preventDefault();hideVault();window.parent.postMessage('budget-vault:back','*');
+ event.preventDefault();hideDetails();window.parent.postMessage('budget-vault:back','*');
 });
 window.addEventListener('message',event=>{
- if(!embedded||event.source!==window.parent||event.origin!==location.origin)return;
- if(event.data==='budget-vault:hide')hideVault();
- if(event.data==='budget-vault:show')showVault();
+ if(embedded&&event.source===window.parent&&event.origin===location.origin&&(event.data==='budget-vault:hide'||event.data==='budget-vault:show'))hideDetails();
 });
 function renderRecords(){
  groups.replaceChildren();
@@ -68,42 +51,17 @@ function renderRecords(){
  }
  if(!visible.length&&q)groups.append(make('p','No matching Vault items.'));
 }
-function showRecords(rows:VaultRecord[],label:string){
- records=rows;opened=true;manuallyLocked=false;reopen.hidden=true;lastActivity=Date.now();pass.value='';input.value='';passPanel.hidden=true;importPanel.hidden=true;workspace.hidden=false;mode.textContent=label;renderRecords();
-}
-async function unlock(){
- const source=pending;if(!source)return;
- const generation=++epoch,password=pass.value;pass.value='';report('Opening Vault locally…');
- try{
-  const result=await openVaultExport(source,password);if(generation!==epoch)return;if(document.hidden||!screenVisible){clearVault();return;}
-  showRecords(result,'PRIVATE · LOCAL VIEW ONLY');
- }catch{if(generation!==epoch)return;report('Could not open all records. Check the original CSV or existing Vault passphrase. No records were loaded.');}
-}
-input.addEventListener('change',()=>{void(async()=>{
- const file=input.files?.[0];if(!file)return;const generation=++epoch;pending=null;records=[];expanded.clear();opened=false;manuallyLocked=false;pass.value='';passPanel.hidden=true;reopen.hidden=true;
- report('Reading original CSV…');
- try{
-  if(file.size>20*1024*1024)throw new Error('file-too-large');
-  const source=parseVaultExport(await file.text());if(generation!==epoch)return;
-  pending=source;input.value='';
-  if(source.meta.v===2)await unlock();else{passPanel.hidden=false;report('Use the passphrase from V1. No new password is required.');pass.focus();}
- }catch{if(generation===epoch)report('Invalid Vault CSV. Export the original Vault tab with its three column headings.');}
-})();});
-get('vault-unlock').addEventListener('click',()=>{void unlock();});
-pass.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void unlock();}});
-reopen.addEventListener('click',()=>{manuallyLocked=false;void unlock();});
-get('vault-lock').addEventListener('click',()=>{manuallyLocked=true;clearVault();});
+
 search.addEventListener('input',hideDetails);
-document.addEventListener('pointerdown',()=>{lastActivity=Date.now();});
-document.addEventListener('keydown',()=>{lastActivity=Date.now();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(opened||pending)&&!preview){clearVault();}else if(!document.hidden&&screenVisible&&!preview&&pending?.meta.v===2&&!opened&&!manuallyLocked){void unlock();}});
-window.addEventListener('pagehide',()=>{if(!preview)clearVault('Vault closed.',true);});
-window.setInterval(()=>{if(opened&&!preview&&Date.now()-lastActivity>=300000){manuallyLocked=true;clearVault('Vault locked after five minutes of inactivity.');}},1000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hideDetails();});
+get('vault-lock').addEventListener('click',hideDetails);
 if(preview){
- const examples:VaultRecord[]=[
+ records=[
   {id:'demo-card',type:'cards',cells:['Sample card','Synthetic holder','DEMO ONLY','—','—','15th','—','—','No real account'],labels:VAULT_COLUMNS.cards,savedAt:'Synthetic example'},
   {id:'demo-bank',type:'banks',cells:['Sample savings','Synthetic holder','DEMO ONLY'],labels:VAULT_COLUMNS.banks,savedAt:'Synthetic example'},
   {id:'demo-personal',type:'personal',cells:['Sample portal','DEMO ONLY','Example note'],labels:VAULT_COLUMNS.personal,savedAt:'Synthetic example'}
  ];
- showRecords(examples,'SYNTHETIC PREVIEW · NO PRIVATE DATA');
+ opened=true;importPanel.hidden=true;workspace.hidden=false;mode.textContent='SYNTHETIC PREVIEW · NO PRIVATE DATA';renderRecords();
+}else{
+ importPanel.replaceChildren(make('h2','Private Vault'),make('p','Open Vault from Budget to read the private Google Sheet. The public preview does not accept private records.'));
 }
