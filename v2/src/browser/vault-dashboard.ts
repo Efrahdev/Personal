@@ -69,3 +69,10 @@ export function previewRecords():VaultRecord[]{
  const personal=Array.from({length:57},(_,i):VaultRecord=>({id:'demo-personal-'+i,type:'personal',cells:['Sample portal '+(i+1),'DEMO ONLY','Example note'],labels:VAULT_COLUMNS.personal,savedAt:'Synthetic example'}));
  return [...cards,...accounts,...personal];
 }
+
+export function wireVaultAppearance(){
+ const app=get('vault-app');
+ for(const [id,cls] of [['vault-font','is-large'],['vault-theme','is-dark']] as const){
+  const b=get<HTMLButtonElement>(id);b.setAttribute('aria-pressed','false');b.onclick=()=>{b.setAttribute('aria-pressed',String(app.classList.toggle(cls)));};
+ }
+}
