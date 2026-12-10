@@ -25,6 +25,6 @@ export function validateRefunds(latest:ReadonlyMap<string,JournalRevision>):void
     const e=r.event,id=r.event.linkedTxnId,p=latest.get(id);
     requireValid(p?.status==='active' && p.event.kind==='expense','unknown-refund-purchase');
     requireValid(e.categoryAccount===p.event.categoryAccount && e.fundingAccount===p.event.fundingAccount && e.date>=p.event.date,'refund-purchase-mismatch');
-    const sum=(sums.get(id)??0n)+BigInt(e.amount);requireValid(sum<=BigInt(p.event.amount),'refund-exceeds-purchase');sums.set(id,sum);
+    const sum=(sums.get(id)??BigInt(0))+BigInt(e.amount);requireValid(sum<=BigInt(p.event.amount),'refund-exceeds-purchase');sums.set(id,sum);
   }
 }
