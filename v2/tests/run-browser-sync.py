@@ -124,8 +124,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     ui_page.locator('#addTop').click()
                     ui_page.locator('#entry-dialog').wait_for()
                     ui_page.locator('#entry-dialog input[name="amount"]').fill('1.00')
-                    ui_page.locator('#entry-dialog select[name="categoryAccount"]:visible').select_option(index=1)
-                    ui_page.locator('#entry-dialog select[name="fundingAccount"]:visible').select_option(index=1)
+                    ui_page.locator('#entry-dialog [data-chip-select="categoryAccount"]:visible .chipb').first.click()
+                    ui_page.locator('#entry-dialog [data-chip-select="fundingAccount"]:visible .chipb').first.click()
                     assert ui_page.locator('#entry-dialog form').evaluate('(form) => form.checkValidity()'), 'Entry form invalid'
                     ui_page.locator('#entry-dialog button[type="submit"]').click()
                     ui_page.locator('.notice-line').filter(has_text='Read-only prototype: no transaction was saved.').wait_for(timeout=5000)
