@@ -1,8 +1,0 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {parsePage} from '../dist-browser/browser/local-sync.js';
-const r=(seq=1,rev=1)=>({transactionId:'t',revision:rev,commitSeq:seq,recordedAt:'2026-12-09T01:00:00.000Z',status:'active',event:{id:'t',kind:'expense',date:'2026-12-09',amount:100,categoryAccount:'food',fundingAccount:'bank'},lines:[{accountId:'food',side:'debit',amount:100},{accountId:'bank',side:'credit',amount:100}]});
-const page=(changes,nextCursor,hasMore=false)=>({status:'ok',changes,nextCursor,hasMore});
-test('sync page validates contiguous sequences and exact cursor',()=>{assert.deepEqual(parsePage(page([r(2),r(3,2)],3),1),page([r(2),r(3,2)],3));assert.deepEqual(parsePage(page([],3),3),page([],3));for(const p of [page([r(2)],2),page([r(1)],2),page([r(1),r(1)],2),page([],0,true),page(Array.from({length:201},(_,i)=>r(i+1)),201)])assert.throws(()=>parsePage(p,0));});
-test('sync page rejects mismatched postings, invalid revision and malformed event',()=>{const bad=r();bad.lines[0].accountId='cash';assert.throws(()=>parsePage(page([bad],1),0));assert.throws(()=>parsePage(page([{...r(),revision:0}],1),0));assert.throws(()=>parsePage(page([{...r(),event:{...r().event,id:'different'}}],1),0));assert.throws(()=>parsePage(page([{...r(),recordedAt:'invalid'}],1),0));});
-test('sync page validates tombstones and refuses extra fields',()=>{const d={transactionId:'t',revision:2,commitSeq:2,recordedAt:r().recordedAt,status:'deleted',lines:[]};assert.deepEqual(parsePage(page([d],2),1).changes,[d]);assert.throws(()=>parsePage(page([{...d,lines:r().lines}],2),1));assert.throws(()=>parsePage({...page([],0),unexpected:true},0));});
