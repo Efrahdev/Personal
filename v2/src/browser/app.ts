@@ -1,3 +1,4 @@
+import { canLinkVaultFile, chooseVaultFile, readVaultFile, rememberVaultFile, savedVaultFile, forgetVaultFile, type VaultFileHandle } from './vault-file-reference.js';
 import { renderV1Shell, folded, icon } from './v1-shell.js';
 import { BudgetApi, ApiError } from './api.js';
 import { FinancialReplica, type ReplicaModel } from './financial-replica.js';
@@ -93,28 +94,86 @@ function navButton(key:string,label:string,icon:string){
  return '<button type="button" class="nav-item '+(view===key?'active':'')+'" data-view="'+key+'" '+(view===key?'aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+icon+'</span><span>'+label+'</span></button>';
 }
 const icons={overview:'◫',transactions:'≡',cards:'▣',wealth:'◇',setup:'⚙'};
-let vaultFrame:HTMLIFrameElement|null=null;
-function vaultLink(){return '<button type="button" class="nav-item vault-link" data-act="open-vault"><span class="nav-icon" aria-hidden="true">▤</span><span>Vault</span></button>';}
+let vaultFrame:HTMLIFrameElement|null=null,vaultBar:HTMLElement|null=null,vaultHandle:VaultFileHandle|null=null;
+let vaultReady=false,vaultSequence=0,vaultPending:{id:number;handle:VaultFileHandle}|null=null;
+function vaultStatus(message:string,reconnect=false){
+ if(!vaultBar)return;
+ vaultBar.querySelector<HTMLElement>('[data-vault-status]')!.textContent=message;
+ const retry=vaultBar.querySelector<HTMLButtonElement>('[data-vault-reconnect]')!;
+ retry.hidden=!reconnect;
+}
+async function sendVaultFile(handle:VaultFileHandle,requestAccess:boolean){
+ const frame=vaultFrame;if(!frame||!vaultReady||frame.hidden)return;
+ const seq=++vaultSequence;
+ try{
+  const file=await readVaultFile(handle,requestAccess);
+  if(frame!==vaultFrame||seq!==vaultSequence||frame.hidden)return;
+  if(!file){vaultStatus('Your linked Vault needs browser permission.',true);return;}
+  vaultPending={id:seq,handle};
+  frame.contentWindow?.postMessage({type:'budget-vault:file',id:seq,file},'*');
+  vaultStatus('Opening your saved Vault…');
+ }catch{if(frame===vaultFrame&&seq===vaultSequence)vaultStatus('Could not read the linked file. Reconnect it or select another CSV.',true);}
+}
+async function restoreVaultReference(){
+ if(previewMode||!canLinkVaultFile()||!vaultReady)return;
+ const frame=vaultFrame;
+ try{
+  const handle=await savedVaultFile();
+  if(frame!==vaultFrame||!frame||frame.hidden)return;
+  vaultHandle=handle;
+  if(handle)await sendVaultFile(handle,false);
+  else vaultStatus('Link your existing CSV once to reopen it after a refresh.');
+ }catch{if(frame===vaultFrame)vaultStatus('File linking is unavailable. You can still open a CSV for this session.');}
+}
+function createVaultBar(){
+ const bar=document.createElement('div');bar.id='vault-file-bar';bar.className='vault-file-bar';
+ bar.innerHTML='<span data-vault-status role="status">Checking saved Vault…</span><button type="button" class="btn sm" data-vault-reconnect hidden>Reconnect</button><button type="button" class="btn sm" data-vault-link>Link Vault file</button><button type="button" class="btn sm ghost" data-vault-forget>Forget link</button>';
+ const link=bar.querySelector<HTMLButtonElement>('[data-vault-link]')!;
+ const retry=bar.querySelector<HTMLButtonElement>('[data-vault-reconnect]')!;
+ const forget=bar.querySelector<HTMLButtonElement>('[data-vault-forget]')!;
+ link.addEventListener('click',()=>{void(async()=>{
+  const frame=vaultFrame;if(!frame||!vaultReady)return;
+  try{const handle=await chooseVaultFile();if(frame!==vaultFrame)return;vaultHandle=handle;await sendVaultFile(handle,false);}
+  catch(error){if(frame===vaultFrame&&!(error instanceof DOMException&&error.name==='AbortError'))vaultStatus('Could not link this file.');}
+ })();});
+ retry.addEventListener('click',()=>{if(vaultHandle)void sendVaultFile(vaultHandle,true);});
+ forget.addEventListener('click',()=>{void(async()=>{
+  const frame=vaultFrame;vaultSequence++;vaultPending=null;vaultHandle=null;
+  try{await forgetVaultFile();if(frame===vaultFrame){frame?.contentWindow?.postMessage('budget-vault:forget','*');vaultStatus('Vault file link removed.');}}
+  catch{if(frame===vaultFrame)vaultStatus('Could not remove the saved link.');}
+ })();});
+ document.body.append(bar);vaultBar=bar;
+}
 function openVault(){
  if(!model||(!previewMode&&(!api||!replica)))return;
  if(!vaultFrame){
   const frame=document.createElement('iframe');frame.id='vault-frame';frame.title='Budget Vault';
   frame.setAttribute('sandbox','allow-scripts');
   frame.src='./vault.html'+(previewMode?'?preview=1':'');
-  document.body.append(frame);vaultFrame=frame;
+  document.body.append(frame);vaultFrame=frame;vaultReady=false;
+  if(!previewMode&&canLinkVaultFile()){createVaultBar();frame.classList.add('vault-file-linked-layout');}
  }
- root!.hidden=true;vaultFrame.hidden=false;
+ root!.hidden=true;vaultFrame.hidden=false;if(vaultBar)vaultBar.hidden=false;
  vaultFrame.contentWindow?.postMessage('budget-vault:show','*');
 }
 function returnToBudget(){
  if(!vaultFrame)return;
+ vaultSequence++;vaultPending=null;
  vaultFrame.contentWindow?.postMessage('budget-vault:hide','*');
- vaultFrame.hidden=true;root!.hidden=false;
+ vaultFrame.hidden=true;if(vaultBar)vaultBar.hidden=true;root!.hidden=false;
 }
-function disposeVault(){vaultFrame?.remove();vaultFrame=null;root!.hidden=false;}
+function disposeVault(){vaultSequence++;vaultPending=null;vaultHandle=null;vaultReady=false;vaultFrame?.remove();vaultBar?.remove();vaultFrame=null;vaultBar=null;root!.hidden=false;}
 window.addEventListener('message',event=>{
  if(!vaultFrame||event.source!==vaultFrame.contentWindow||event.origin!=='null')return;
- if(event.data==='budget-vault:back')returnToBudget();
+ if(event.data==='budget-vault:back'){returnToBudget();return;}
+ if(event.data==='budget-vault:ready'){
+  vaultReady=true;if(!vaultFrame.hidden)void restoreVaultReference();return;
+ }
+ if(previewMode||!event.data||typeof event.data!=='object'||!vaultPending||event.data.id!==vaultPending.id)return;
+ if(event.data.type==='budget-vault:accepted'){
+  const p=vaultPending;vaultPending=null;
+  void rememberVaultFile(p.handle).then(()=>{if(vaultFrame&&!vaultFrame.hidden)vaultStatus('Vault file linked · retained across refreshes when browser permission allows.');}).catch(()=>vaultStatus('Vault opened, but its file link could not be saved.'));
+ }else if(event.data.type==='budget-vault:rejected'){vaultPending=null;vaultStatus('The selected CSV is not a valid Vault. Existing saved link unchanged.');}
 });
 function renderConnect(){
  root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">PASSWORD-PROTECTED STAGING</div><h1>Unlock your workspace.</h1><p class="connect-copy">Enter your staging password. No email, verification code or account registration.</p><form data-form="endpoint" class="stack">'+(endpoint?'<details><summary>Staging connection</summary>':'')+'<label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label>'+(endpoint?'</details>':'')+'<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary" type="submit">Unlock workspace</button>'+(syncError?'<p class="error-text" role="alert">'+html(syncError==='incorrect-password'?'Incorrect password.':syncError)+'</p>':'')+'<p class="form-hint">The password is kept in memory only and is not saved by Budget V2.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic staging · Google Sheets authoritative</div></section></main>';
