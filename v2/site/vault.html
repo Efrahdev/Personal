@@ -12,13 +12,14 @@
 <script defer src="./vault.js"></script>
 </head>
 <body><main class="vault-shell" id="vault-app">
-<header class="vault-header"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><a href="./" class="secondary">Back to Budget</a></header>
+<header class="vault-header"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><a id="vault-back" href="./index.html" class="secondary">Back to Budget</a></header>
 <div class="page-heading"><div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Vault</h1><p>Credit cards, savings accounts and personal information.</p></div></div>
 <section id="vault-import" class="panel vault-import">
 <h2>Open your copied Vault</h2>
-<p>Download the Vault tab as CSV from your private Google Sheet, then select that file. Records are opened on this device only; nothing is uploaded or saved by this page.</p>
+<p>Select your private Vault CSV once for this Budget session. Switching between Budget and Vault keeps the imported records in memory. Nothing is uploaded or saved to disk.</p>
 <label>Original Vault CSV<input id="vault-file" type="file" accept=".csv,text/csv"></label>
 <div id="vault-passphrase" hidden><label>Existing V1 Vault passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Unlock existing Vault</button></div>
+<button id="vault-reopen" type="button" class="primary" hidden>Reopen imported Vault</button>
 <p id="vault-status" role="status" aria-live="polite"></p>
 </section>
 <section id="vault-workspace" class="panel" hidden>
