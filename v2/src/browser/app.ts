@@ -275,7 +275,7 @@ function applyTransactionFilters():void{
  const category=document.querySelector<HTMLSelectElement>('#fCat')?.value||'',payment=document.querySelector<HTMLSelectElement>('#fPay')?.value||'';
  const rows=Array.from(list.querySelectorAll<HTMLElement>('.activity-row'));let visible=0,spent=0,income=0,transfers=0;
  for(const row of rows){const matches=(!query||(row.dataset.search||'').includes(query))&&(!kind||row.dataset.kind===kind)&&(!category||row.dataset.category===category)&&(!payment||row.dataset.payment===payment);row.hidden=!matches;if(matches){visible++;const n=Number(row.dataset.amount||0);if(row.dataset.kind==='expense')spent+=n;else if(row.dataset.kind==='refund')spent-=n;else if(row.dataset.kind==='income')income+=n;else if(row.dataset.kind==='transfer'||row.dataset.kind==='card-payment')transfers+=n;}}
- list.querySelectorAll<HTMLElement>('.eday').forEach(g=>{const vs=[...g.querySelectorAll<HTMLElement>('.activity-row:not([hidden])')];g.hidden=!vs.length;const n=vs.reduce((v,r)=>v+(r.dataset.kind==='expense'?1:r.dataset.kind==='refund'?-1:0)*Number(r.dataset.amount||0),0),total=g.querySelector('[data-day-total]');if(total)total.textContent=n?fmt(n):'';});
+ list.querySelectorAll<HTMLElement>('.eday').forEach(g=>{const vs=Array.from(g.querySelectorAll<HTMLElement>('.activity-row:not([hidden])'));g.hidden=!vs.length;const n=vs.reduce((v,r)=>v+(r.dataset.kind==='expense'?1:r.dataset.kind==='refund'?-1:0)*Number(r.dataset.amount||0),0),total=g.querySelector('[data-day-total]');if(total)total.textContent=n?fmt(n):'';});
  const empty=document.querySelector<HTMLElement>('#transaction-empty');if(empty)empty.hidden=visible!==0;
  const count=document.querySelector<HTMLElement>('#transaction-count');if(count)count.textContent=visible+' of '+rows.length+' entries shown';
  for(const [id,n] of [['filtered-spent',spent],['filtered-income',income],['filtered-transfers',transfers]] as const){const el=document.getElementById(id);if(el)el.textContent=fmt(n);}
@@ -577,7 +577,7 @@ root.addEventListener('click',event=>{
  if(action==='theme'){theme=(theme|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;localStorage.setItem('budget.v2.theme',theme);render();return;}
  if(action==='text-size'){textScale=textScale===1?1.15:textScale===1.15?1.3:1;document.documentElement.style.setProperty('--fsu',String(textScale));localStorage.setItem('budget.v2.textScale',String(textScale));return;}
  if(action==='stp-go'){const d=document.getElementById('stp-'+button.dataset.value) as HTMLDetailsElement|null;if(d){d.open=true;d.scrollIntoView({block:'start'});}return;}
- if(action==='stp-all'){const ds=[...root!.querySelectorAll<HTMLDetailsElement>('details.stp')],open=!ds.every(d=>d.open);ds.forEach(d=>d.open=open);return;}
+ if(action==='stp-all'){const ds=Array.from(root!.querySelectorAll<HTMLDetailsElement>('details.stp')),open=!ds.every(d=>d.open);ds.forEach(d=>d.open=open);return;}
  if(action==='t-range'){trendRange=Number(button.dataset.value);render();return;}
  if(action==='d-range'){discRange=button.dataset.value==='month'?'month':'all';discTag=null;render();return;}
  if(action==='d-tag'){discTag=button.dataset.value==='__all'?null:button.dataset.value??'';render();return;}
