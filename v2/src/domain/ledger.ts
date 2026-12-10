@@ -28,9 +28,9 @@ export function post(input: unknown, accounts: ReadonlyMap<string, Account>, his
   return [{accountId:debit,side:'debit',amount:e.amount},{accountId:credit,side:'credit',amount:e.amount}];
 }
 export function assertBalanced(lines: readonly JournalLine[]): void {
-  requireValid(lines.length >= 2,'missing-postings'); let net=0n;
-  for (const line of lines) { identifier(line.accountId); integer(line.amount,1); requireValid(line.side === 'debit' || line.side === 'credit','invalid-side'); net += BigInt(line.amount)*(line.side === 'debit' ? 1n : -1n); }
-  requireValid(net === 0n,'unbalanced-journal');
+  requireValid(lines.length >= 2,'missing-postings'); let net=BigInt(0);
+  for (const line of lines) { identifier(line.accountId); integer(line.amount,1); requireValid(line.side === 'debit' || line.side === 'credit','invalid-side'); net += BigInt(line.amount)*(line.side === 'debit' ? BigInt(1) : -BigInt(1)); }
+  requireValid(net === BigInt(0),'unbalanced-journal');
 }
 /** Select latest known revision BEFORE filtering effective dates; edits may move dates. */
 export function activeAsOf(history: readonly JournalRevision[], asOf: CalendarDate, cutoff=Number.MAX_SAFE_INTEGER): readonly Extract<JournalRevision,{status:'active'}>[] {
@@ -54,7 +54,7 @@ export function project(history: readonly JournalRevision[], accounts: ReadonlyM
   for (const r of activeAsOf(history,asOf,cutoff)) {
     const expected=post(r.event,accounts,true);
     requireValid(expected.length === r.lines.length && expected.every((l,i)=>{const actual=r.lines[i]; return actual && actual.accountId === l.accountId && actual.side === l.side && actual.amount === l.amount;}),'posting-mismatch');
-    for(const l of r.lines) totals.set(l.accountId,(totals.get(l.accountId) ?? 0n)+BigInt(l.amount)*(l.side === 'debit' ? 1n : -1n));
+    for(const l of r.lines) totals.set(l.accountId,(totals.get(l.accountId) ?? BigInt(0))+BigInt(l.amount)*(l.side === 'debit' ? BigInt(1) : -BigInt(1)));
   }
   return new Map([...totals].map(([id,value])=>{requireValid(value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= -BigInt(Number.MAX_SAFE_INTEGER),'balance-overflow'); return [id,paise(Number(value))];}));
 }
