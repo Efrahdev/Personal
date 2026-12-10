@@ -16,7 +16,7 @@
 <div class="page-heading"><div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Vault</h1><p>Credit cards, savings accounts and personal information.</p></div></div>
 <section id="vault-import" class="panel vault-import">
 <h2>Open your copied Vault</h2>
-<p>Select your private Vault CSV once for this Budget session. Switching between Budget and Vault keeps the imported records in memory. Nothing is uploaded or saved to disk.</p>
+<p>Use Link Vault file in Budget to remember your existing local CSV across refreshes when your browser grants access. The fallback file picker below opens the CSV for this session only. Vault contents are never uploaded or stored by Budget.</p>
 <label>Original Vault CSV<input id="vault-file" type="file" accept=".csv,text/csv"></label>
 <div id="vault-passphrase" hidden><label>Existing V1 Vault passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Unlock existing Vault</button></div>
 <button id="vault-reopen" type="button" class="primary" hidden>Reopen imported Vault</button>
