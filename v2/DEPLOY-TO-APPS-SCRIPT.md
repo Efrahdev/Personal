@@ -1,51 +1,130 @@
-# Budget V2 — copy-only Apps Script staging installation
+# Budget V2 — deploy the staging backend from your browser
 
-**No local installation is required.** Do not install Node.js, Python, npm, clasp or any other development tool on your laptop. GitHub Actions compiles the TypeScript source and publishes the verified Apps Script files in this branch.
+**No downloads. No local installations. No terminal.** GitHub Actions builds the Apps Script files. You copy the two generated files from GitHub into Google's Apps Script editor and deploy from there.
 
-This procedure installs only the isolated V2 staging backend. It does not modify or replace V1.
+This procedure installs the V2 backend into a new Apps Script project attached to the synthetic staging workbook. It does not modify V1.
 
-## The only two files to copy into Apps Script
+## The only two files to copy
 
-1. **Executable code:** [Code.gs](https://github.com/Efrahdev/budget/blob/architecture/v2/v2/deploy/apps-script/Code.gs)
-   - Raw text: https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/Code.gs
-2. **Project manifest:** [appsscript.json](https://github.com/Efrahdev/budget/blob/architecture/v2/v2/deploy/apps-script/appsscript.json)
-   - Raw text: https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/appsscript.json
+Google Apps Script uses the `.gs` extension for server code. The executable file is named **Code.gs** (not Code.js).
 
-Open each raw link, select all, copy, and paste the contents into the matching Apps Script file. Do not paste the URL itself into the Apps Script editor.
+1. **[Open Code.gs in GitHub](https://github.com/Efrahdev/budget/blob/architecture/v2/v2/deploy/apps-script/Code.gs)** · [Open raw Code.gs text](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/Code.gs)
+2. **[Open appsscript.json in GitHub](https://github.com/Efrahdev/budget/blob/architecture/v2/v2/deploy/apps-script/appsscript.json)** · [Open raw manifest text](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/appsscript.json)
 
-All TypeScript modules under `v2/src` are development source. GitHub Actions bundles them into the single executable `Code.gs`. Do not paste those modules individually into Apps Script.
+The links above point to the latest generated files on `architecture/v2`. The generated bundle is published by GitHub Actions only after the financial tests, browser tests, site build and Apps Script bundle verification pass.
 
-## Installation
+**Copy the file contents, not the URL.** Open each raw text link, press Ctrl+A, Ctrl+C, then paste into the matching Apps Script file.
 
-1. Open the [synthetic-only V2 staging workbook](https://docs.google.com/spreadsheets/d/1yHwsJoj2n9-UdgTDfBmwym4uSv44W2vLNmN_hLXql9c/edit).
-2. In that workbook, select **Extensions → Apps Script**. This creates/opens a separate Apps Script project bound to this staging workbook.
-3. Confirm you are in the new V2 staging project. Do not open, edit or deploy the existing V1 Apps Script project.
-4. In the Apps Script editor, open `Code.gs`. Replace its entire contents with the contents of the [Code.gs raw file](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/Code.gs).
-5. In **Project Settings**, enable **Show "appsscript.json" manifest file in editor**.
-6. Open `appsscript.json` in the editor. Replace its entire contents with the [manifest raw file](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/appsscript.json).
-7. Save the project. Under **Services**, confirm **Google Sheets API** (v4, identifier `Sheets`) is present. If it is absent, click **+**, add **Google Sheets API**, and save.
-8. In the function selector, select `setupBudgetV2Staging`, then click **Run**. Review and grant Google's requested permissions. This validates and pins the synthetic staging workbook in the new script project's private Script Properties.
-9. Select `getStagingStatus` and click **Run**. Confirm `configured: true`, schema `v2-finance-2`, 14 synthetic accounts, and zero journal/configuration revisions.
-10. Select `runStagingAcceptance` and click **Run**. Inspect the execution log. Continue only if the result reports `ok: true` and `failed: 0`. It writes deterministic synthetic test rows into the staging workbook and sends no reminders.
+Do not copy the individual TypeScript files under `v2/src`. GitHub Actions has already combined those modules into the single executable `Code.gs`.
 
-## Web-app deployment — only after acceptance passes
+## Part A — open the correct staging workbook
 
-1. In Apps Script, select **Deploy → New deployment**.
-2. Select the **Web app** deployment type.
-3. Set **Execute as** to your account (the script owner).
-4. Set access to **Anyone**, as required by the current V2 API/client design. The API's data operations still require the owner email-code login and a valid session; do not share session tokens or login codes.
-5. Click **Deploy**, complete any authorisation prompts, and copy the resulting Web app URL. Keep it private until the staging integration has been verified.
+1. Open the [Budget V2 Staging — Finance Workbook (Synthetic)](https://docs.google.com/spreadsheets/d/1yHwsJoj2n9-UdgTDfBmwym4uSv44W2vLNmN_hLXql9c/edit).
+2. Confirm the workbook title is **Budget V2 Staging — Finance Workbook (Synthetic)**.
+3. In that workbook, click **Extensions → Apps Script**.
+4. Google opens a new Apps Script project bound to this workbook. Keep this project separate from the existing V1 Apps Script project.
+5. In the Apps Script editor, open the default `Code.gs` file.
 
-For a later code update, paste the newly generated `Code.gs` and manifest into this same V2 staging project, save, then use **Deploy → Manage deployments → Edit → New version → Deploy**. Do not create a new project for every code update.
+The staging workbook has been checked: it has the seven expected tabs, 14 synthetic accounts, the `v2-finance-2` schema, and empty transaction/journal/configuration history.
 
-## Safety boundary
+## Part B — paste the two files
 
-- Use only the synthetic staging workbook linked above.
-- Do not bind this project to the V1 production workbook or its backup.
-- Do not import real household financial data, enable recurring triggers, or send real reminders.
-- Do not change the V1 deployment or endpoint.
-- Passing this staging test is not V1 migration parity or approval to cut over.
+### 1. Replace Code.gs
 
-## What is not yet complete
+1. Open the [raw Code.gs file](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/Code.gs) in a browser tab.
+2. Press **Ctrl+A**, then **Ctrl+C**.
+3. Return to the Apps Script editor.
+4. Click inside `Code.gs`, press **Ctrl+A**, then **Ctrl+V**.
+5. Save the project.
 
-This installs and tests the V2 Apps Script backend. The separate V2 browser frontend still needs to be published and connected to this staging Web app URL. Do not treat the backend deployment alone as a completed, usable replacement for V1.
+### 2. Replace appsscript.json
+
+1. In Apps Script, click **Project Settings** (the gear icon on the left).
+2. Enable **Show "appsscript.json" manifest file in editor**.
+3. Return to the Editor. Open `appsscript.json` in the file list.
+4. Open the [raw appsscript.json file](https://raw.githubusercontent.com/Efrahdev/budget/architecture/v2/v2/deploy/apps-script/appsscript.json) in a browser tab.
+5. Press **Ctrl+A**, then **Ctrl+C**.
+6. Return to Apps Script, replace the entire manifest contents, and save.
+
+The manifest specifies the V8 runtime, Asia/Calcutta time zone, Google Sheets API v4 service and the OAuth scopes used by the staging backend.
+
+### 3. Confirm the Sheets service
+
+1. In Apps Script, find **Services** in the left panel.
+2. Confirm **Google Sheets API** is listed with identifier `Sheets`.
+3. The manifest already declares this service. If it is not listed, click **+**, select **Google Sheets API**, and add it.
+
+## Part C — initialise and test the staging backend
+
+Use the function selector at the top of the Apps Script editor. Run these functions individually and in this exact order.
+
+### 1. Run `setupBudgetV2Staging`
+
+- Select `setupBudgetV2Staging`.
+- Click **Run**.
+- Review Google's permission request and allow it.
+- Expected result: `ok: true`, environment `staging-budget-v2-20261209-01`, schema `v2-finance-2`, and all seven tab names.
+
+This pins the new Apps Script project to the synthetic workbook. The code explicitly rejects the known V1 production and backup workbook IDs.
+
+### 2. Run `getStagingStatus`
+
+- Select `getStagingStatus`.
+- Click **Run**.
+- Inspect the execution result.
+
+Expected values:
+
+- `configured: true`
+- `schema: "v2-finance-2"`
+- `accountCount: 14`
+- `journalRevisions: 0`
+- `configurationRevisions: 0`
+- `environment: "staging-budget-v2-20261209-01"`
+
+### 3. Run `runStagingAcceptance`
+
+- Select `runStagingAcceptance`.
+- Click **Run**.
+- Open **Execution log** and inspect the JSON result.
+
+Proceed only if:
+
+- `ok: true`
+- `failed: 0`
+- `journalRevisions: 12`
+- `configurationRevisions: 11`
+
+The acceptance run writes deterministic synthetic transactions and configuration records into this staging workbook. It sends no reminders and does not read or write V1 data. Re-running it uses the same operation IDs and is designed to be idempotent.
+
+If a function fails, stop and share its error/result before proceeding. Do not try to repair the workbook manually.
+
+## Part D — deploy the Apps Script web app
+
+Do this only after the acceptance run passes.
+
+1. In Apps Script, click **Deploy → New deployment**.
+2. Click the gear icon and select **Web app**.
+3. Set **Execute as** to **Me** (your account).
+4. Set **Who has access** to **Anyone**. This is required by the current browser-to-Apps-Script API design.
+5. Click **Deploy** and complete any Google authorisation prompt.
+6. Copy the Web app URL ending in `/exec`.
+7. Open that URL in a new browser tab.
+
+Expected health response:
+
+```json
+{"ok":true,"service":"budget-v2-staging","status":"available"}
+```
+
+Keep the Web app URL; it is the endpoint needed for the next browser-integration step.
+
+For future code updates, open the same two GitHub links, replace the contents of the existing files, save, then choose **Deploy → Manage deployments → Edit → New version → Deploy**. Do not create a new Apps Script project for every release.
+
+## What this deployment completes — and what it does not
+
+**Completed by this procedure:** the isolated V2 Apps Script backend is installed, authorised, tested against the real synthetic Google Sheets workbook and published as a Google-hosted web app.
+
+**Still outstanding:** connecting the separate V2 browser frontend to this deployed endpoint and completing the browser → Apps Script → Google Sheets end-to-end test. This is not yet a usable V1 replacement and is not approval to migrate household financial data or cut over.
+
+**Do not modify the V1 Apps Script project, V1 workbook or V1 deployment.**
