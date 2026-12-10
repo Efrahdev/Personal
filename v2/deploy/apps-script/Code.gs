@@ -1348,7 +1348,7 @@ var BudgetV2 = (() => {
     const config = runtimeConfig();
     const id = props().getProperty("BUDGET_V2_VAULT_WORKBOOK_ID") || config.workbookId;
     requireValid(/^[A-Za-z0-9_-]{20,}$/.test(id) && !FORBIDDEN_HASHES.has(sha256(id)) && !config.forbiddenIds.includes(id), "wrong-vault-workbook");
-    const result = Sheets.Spreadsheets.get(id, { ranges: ["'Vault'!A:C"], includeGridData: true, fields: "spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue)))" });
+    const result = Sheets.Spreadsheets.get(id, { ranges: ["'Vault'!A:C"], includeGridData: true, fields: "spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))" });
     requireValid(result.spreadsheetId === id && result.sheets?.length === 1 && result.sheets[0]?.properties?.title === "Vault" && result.sheets[0]?.data?.length === 1, "missing-vault-tab");
     const data = result.sheets[0].data[0];
     requireValid((data.startRow ?? 0) === 0 && (data.startColumn ?? 0) === 0, "wrong-vault-range");
