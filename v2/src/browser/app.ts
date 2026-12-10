@@ -342,7 +342,7 @@ async function syncNow():Promise<boolean>{
 function updateEntryFields(){
  const form=document.querySelector<HTMLFormElement>('[data-form="entry"]');if(!form)return;
  const kind=(form.querySelector('[name="kind"]') as HTMLSelectElement).value;
- form.querySelectorAll<HTMLElement>('.entry-fields').forEach(el=>{const allowed=(el.dataset.for||'').split(' ');el.hidden=!allowed.includes(kind);});
+ form.querySelectorAll<HTMLElement>('.entry-fields').forEach(el=>{const allowed=(el.dataset.for||'').split(' ');el.hidden=!allowed.includes(kind);el.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('input,select,button').forEach(control=>{control.disabled=el.hidden;});if(el instanceof HTMLLabelElement)el.querySelectorAll<HTMLInputElement>('input').forEach(control=>{control.disabled=el.hidden;});});
 }
 function openDialog(selector:string){const dialog=document.querySelector<HTMLDialogElement>(selector);if(dialog&&!dialog.open)dialog.showModal();}
 function latestRevision(idValue:string){return model?.journal.filter(r=>r.transactionId===idValue).sort((a,b)=>b.revision-a.revision)[0]??null;}
@@ -357,7 +357,7 @@ function openEntry(idValue:string|null=null){
  editingId=idValue;render();openDialog('#entry-dialog');updateEntryFields();
 }
 async function saveEntry(form:HTMLFormElement){
- if(previewMode){showNotice('Read-only prototype: no transaction was saved.');return;}
+ if(previewMode){document.querySelector<HTMLDialogElement>('#entry-dialog')?.close();showNotice('Read-only prototype: no transaction was saved.');return;}
  if(!replica||!model)return;
  const fd=new FormData(form),kind=String(fd.get('kind')||'expense'),amountText=String(fd.get('amount')||''),date=calendarDate(String(fd.get('date')||'')),note=String(fd.get('note')||'').trim();
  const amount=parseINR(amountText);if(amount<=0)throw new ApiError('amount-must-be-positive');
@@ -381,7 +381,7 @@ async function saveEntry(form:HTMLFormElement){
 }
 function openBudget(){openDialog('#budget-dialog');}
 async function saveBudget(form:HTMLFormElement){
- if(previewMode){showNotice('Read-only prototype: no budget changes were saved.');return;}
+ if(previewMode){document.querySelector<HTMLDialogElement>('#budget-dialog')?.close();showNotice('Read-only prototype: no budget changes were saved.');return;}
  if(!replica||!model)return;
  const report=buildReport(),current=report?.kind==='ready'?report.config.budget:null,period=current?.period??chosenPeriod(),fd=new FormData(form);
  const allocations:AllocationSnapshot['allocations']=[...model.accounts.values()].filter(a=>a.kind==='expense'&&!a.archived).map(a=>{
