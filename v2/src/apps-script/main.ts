@@ -32,7 +32,6 @@ const FORBIDDEN_HASHES=new Set([
 const TABS=['Accounts','Transactions','Ledger','ChangeLog','Operations','Config','FinancialConfig'] as const;
 const ACTOR='owner'; // Stable internal staging actor; not an authenticated identity.
 const PASSWORD_PROPERTY='BUDGET_V2_STAGING_PASSWORD';
-const PUBLIC_SYNTHETIC_FLAG='BUDGET_V2_PUBLIC_SYNTHETIC';
 const props=()=>PropertiesService.getScriptProperties();
 const hex=(a:number[])=>a.map(n=>(n<0?n+256:n).toString(16).padStart(2,'0')).join('');
 const sha256=(s:string)=>hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8));
@@ -108,12 +107,11 @@ export function getStagingStatus(){return statusPayload();}
 /** Password is held in owner-controlled Script Properties, not in public source or URLs. */
 function passwordConfigured(){
  const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
- return p.getProperty(PUBLIC_SYNTHETIC_FLAG)!=='enabled'&&typeof secret==='string'&&secret.length>=16&&secret.length<=256;
+ return typeof secret==='string'&&secret.length>0;
 }
 function requireStagingPassword(password:string){
  const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
- requireValid(p.getProperty(PUBLIC_SYNTHETIC_FLAG)!=='enabled','anonymous-access-must-be-disabled');
- requireValid(typeof secret==='string'&&secret.length>=16&&secret.length<=256,'password-not-configured');
+ requireValid(typeof secret==='string'&&secret.length>0,'password-not-configured');
  // Compare fixed-size digests without early exit. Never log credentials.
  const expected=sha256(secret),actual=sha256(password);
  let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^actual.charCodeAt(i);
