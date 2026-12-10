@@ -9,7 +9,7 @@ export function parseINR(text: string): Paise {
   if (!m) throw new RangeError('Expected decimal INR with at most two fractional digits');
   const whole = BigInt(m[2]!);
   const fraction = BigInt((m[3] ?? '').padEnd(2, '0'));
-  const value = (whole * 100n + fraction) * (m[1] === '-' ? -1n : 1n);
+  const value = (whole * BigInt(100) + fraction) * (m[1] === '-' ? -BigInt(1) : BigInt(1));
   const max = BigInt(Number.MAX_SAFE_INTEGER);
   if (value > max || value < -max) throw new RangeError('Unsafe paise amount');
   return paise(Number(value));
