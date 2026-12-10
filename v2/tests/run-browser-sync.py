@@ -117,12 +117,14 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     body = ui_page.locator('body').inner_text()
                     assert ui_page.locator('.stp-rail').is_visible()
                     assert ui_page.locator('.stp-group').count()==3
-                    assert 'Categories and monthly budgets' in body
+                    assert 'categories and monthly budgets' in body.lower(), 'Setup category heading missing: '+body[:1000]
                     ui_page.locator('#stp-accts > summary').click()
-                    assert 'Opening balance capture and card-rule editing are not yet available' in ui_page.locator('#stp-accts').inner_text()
+                    assert ui_page.locator('#stp-accts[open] .stp-b').is_visible(), 'Accounts accordion did not open'
+                    assert 'opening balance capture and card-rule editing are not yet available' in ui_page.locator('#stp-accts').inner_text().lower(), 'Accounts disclosure missing'
                     ui_page.locator('#stp-sync > summary').click()
-                    assert 'Synthetic preview' in ui_page.locator('#stp-sync').inner_text()
-                    assert 'v2-finance-2' in ui_page.locator('#stp-sync').inner_text()
+                    assert ui_page.locator('#stp-sync[open] .stp-b').is_visible(), 'Sync accordion did not open'
+                    assert 'synthetic preview' in ui_page.locator('#stp-sync').inner_text().lower(), 'Sync preview disclosure missing'
+                    assert 'v2-finance-2' in ui_page.locator('#stp-sync').inner_text().lower(), 'Schema missing from Sync panel'
 
                 check_ui('setup discloses unavailable workflows and preview isolation', setup_check)
 
