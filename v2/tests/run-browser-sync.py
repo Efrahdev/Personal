@@ -55,7 +55,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 def overview_check():
                     body = ui_page.locator('body').inner_text().lower()
-                    for text in ['overview', 'budget', 'spent', 'income', 'saved', 'net worth', 'liquid money', 'card bills', 'budget remaining']:
+                    for text in ['overview', 'budget', 'spent', 'income', 'saved', 'net worth', 'liquid money', 'card bills', 'still to spend']:
                         assert text in body, f'missing overview content: {text}'
                     assert ui_page.locator('.preview-banner').count() == 1
                     assert ui_page.locator('.navbar .nv').count() == 12
@@ -92,6 +92,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     body = ui_page.locator('body').inner_text()
                     assert 'total owed on cards' in body.lower(), 'Card summary missing: '+body[:1200]
                     assert 'Billed outstanding' in body, 'Card bill label missing: '+body[:1200]
+                    assert ui_page.locator('.cbh-grid .cbh-k').count() == 4
                     assert ui_page.locator('.ctile').count() >= 1, 'No card tiles'
                     ui_page.locator('.ct-hist summary').first.click()
                     ui_page.locator('.ct-hist[open] .status-pill').first.wait_for(state='visible', timeout=5000)
@@ -103,6 +104,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     ui_page.locator('.navbar [data-view="wealth"]').click()
                     body = ui_page.locator('body').inner_text().lower()
                     assert 'net worth' in body
+                    assert ui_page.locator('.wx-cols .wx-group').count() == 3
+                    assert ui_page.locator('.wx-alloc').is_visible()
                     assert 'conventional net worth' in body
                     assert 'liquid money' in body
                     assert 'balance unknown' not in body
@@ -112,10 +115,14 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 def setup_check():
                     ui_page.locator('.navbar [data-view="setup"]').click()
                     body = ui_page.locator('body').inner_text()
-                    assert 'Financial foundations' in body
-                    assert 'Opening-balance capture and reconciliation are not yet available' in body
-                    assert 'Card-rule editing is not yet available' in body
-                    assert 'No Apps Script, Google Sheets or IndexedDB connection is active' in body
+                    assert ui_page.locator('.stp-rail').is_visible()
+                    assert ui_page.locator('.stp-group').count()==3
+                    assert 'Categories and monthly budgets' in body
+                    ui_page.locator('#stp-accts summary').click()
+                    assert 'Opening balance capture and card-rule editing are not yet available' in ui_page.locator('#stp-accts').inner_text()
+                    ui_page.locator('#stp-sync summary').click()
+                    assert 'Synthetic preview' in ui_page.locator('#stp-sync').inner_text()
+                    assert 'v2-finance-2' in ui_page.locator('#stp-sync').inner_text()
 
                 check_ui('setup discloses unavailable workflows and preview isolation', setup_check)
 
