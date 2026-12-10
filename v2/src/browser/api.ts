@@ -15,7 +15,7 @@ function endpointUrl(value:string):string{
 /** Thin transport adapter. Uses a plain-text JSON body to avoid Apps Script CORS preflight. */
 export class BudgetApi {
   readonly endpoint:string;
-  constructor(endpoint:string,private readonly password:string){this.endpoint=endpointUrl(endpoint);requireValid(typeof password==='string'&&password.length>=16&&password.length<=256,'password-required');}
+  constructor(endpoint:string,private readonly password:string){this.endpoint=endpointUrl(endpoint);requireValid(typeof password==='string'&&password.length>0,'password-required');}
   private async post<T>(body:Record<string,unknown>):Promise<T>{
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
     try{
