@@ -32,6 +32,8 @@ The isolated CI pipeline has passed:
 
 The financial UI preview is built and verified by CI as a separate artifact. Open the artifact's `index.html?preview=1` to inspect all five sections using deterministic, read-only synthetic data; this mode does not call Apps Script, Sheets or IndexedDB. The normal UI mode remains the authenticated staging connection flow and is not yet connected to a live Apps Script endpoint.
 
+After every successful V2 CI run on `architecture/v2`, GitHub Actions publishes the verified Apps Script bundle as copy-ready files under `v2/deploy/apps-script/Code.gs` and `v2/deploy/apps-script/appsscript.json`. No local build tools or ZIP download are required for installation.
+
 CI tests use synthetic fixtures and service doubles. They do not prove that the live Apps Script runtime has been installed, that the staging workbook accepts writes, or that migration parity has passed.
 
 ## Build from this directory
@@ -48,7 +50,7 @@ npm run build:site
 npm run verify:site
 ```
 
-GitHub Actions publishes two temporary build artifacts: `budget-v2-apps-script-staging` and `budget-v2-financial-app-preview`. They are build outputs, not deployments.
+GitHub Actions also retains build artifacts for CI inspection. For Apps Script installation, use the copy-ready files committed to the V2 branch; the ZIP artifact is optional and is not required.
 
 ## Staging environment
 
@@ -58,7 +60,7 @@ A separate Drive folder and native synthetic-only workbook exist. See:
 - `docs/FINANCIAL-UI.md`
 - `docs/FINANCIAL-E2E-DEPLOYMENT-GATE.md`
 
-The Apps Script package still needs to be installed manually in a new script project bound to the synthetic workbook. Then run `setupBudgetV2Staging`, `getStagingStatus` and `runStagingAcceptance`. Only after that can the browser preview be connected to the deployed staging URL.
+Follow [`DEPLOY-TO-APPS-SCRIPT.md`](DEPLOY-TO-APPS-SCRIPT.md) to copy the two generated files into a new Apps Script project bound to the synthetic workbook. Then run `setupBudgetV2Staging`, `getStagingStatus` and `runStagingAcceptance`. Only after that can the browser frontend be connected to the deployed staging URL.
 
 ## Explicitly outstanding
 
