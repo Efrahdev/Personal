@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Budget V2 — Private Vault</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+<script defer src="./vault.js"></script>
+</head>
+<body><main class="vault-shell" id="vault-app">
+<header class="vault-header"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><a href="./" class="secondary">Back to Budget</a></header>
+<div class="page-heading"><div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Vault</h1><p>Credit cards, savings accounts and personal information.</p></div></div>
+<section id="vault-import" class="panel vault-import">
+<h2>Open your copied Vault</h2>
+<p>Download the Vault tab as CSV from your private Google Sheet, then select that file. Records are opened on this device only; nothing is uploaded or saved by this page.</p>
+<label>Original Vault CSV<input id="vault-file" type="file" accept=".csv,text/csv"></label>
+<div id="vault-passphrase" hidden><label>Existing V1 Vault passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Unlock existing Vault</button></div>
+<p id="vault-status" role="status" aria-live="polite"></p>
+</section>
+<section id="vault-workspace" class="panel" hidden>
+<div class="panel-head"><div><div class="eyebrow" id="vault-mode"></div><h2 id="vault-count"></h2></div><button id="vault-lock" class="secondary" type="button">Lock Vault</button></div>
+<label>Search by item name<input id="vault-search" type="search" autocomplete="off" placeholder="Search Vault"></label>
+<div id="vault-groups"></div>
+</section>
+<noscript>JavaScript and browser cryptography are required to open this local Vault.</noscript>
+</main></body></html>
