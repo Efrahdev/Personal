@@ -28,13 +28,6 @@ var BudgetV2 = (() => {
     setupBudgetV2Staging: () => setupBudgetV2Staging
   });
 
-  // src/domain/vault-service.ts
-  function vaultServiceUrl(value) {
-    if (typeof value !== "string") return null;
-    const url = value.trim();
-    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url) ? url : null;
-  }
-
   // src/domain/date.ts
   function calendarDate(value) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -130,6 +123,13 @@ var BudgetV2 = (() => {
       default:
         throw new ValidationError("invalid-event-kind");
     }
+  }
+
+  // src/apps-script/vault-read.ts
+  function vaultRowsToCsv(rows) {
+    requireValid(rows.length > 0 && rows[0]?.length === 3 && rows[0]?.[0] === "ID" && rows[0]?.[1] === "Encrypted data" && rows[0]?.[2] === "Saved at", "invalid-vault-headers");
+    requireValid(rows.every((row2) => row2.length === 3 && row2.every((v) => typeof v === "string")), "invalid-vault-rows");
+    return rows.map((row2) => row2.map((value) => '"' + value.replace(/"/g, '""') + '"').join(",")).join("\r\n");
   }
 
   // src/domain/ledger.ts
@@ -1183,6 +1183,7 @@ var BudgetV2 = (() => {
     requireValid(typeof v.action === "string", "invalid-action");
     switch (v.action) {
       case "health":
+      case "vaultRead":
         keys(v, ["action"]);
         return { action: v.action };
       case "commit":
@@ -1343,10 +1344,23 @@ var BudgetV2 = (() => {
   function configWriter(host) {
     return new ConfigWriter(host, (a) => a === ACTOR, () => today());
   }
+  function readVaultSheet() {
+    const config = runtimeConfig();
+    const id = props().getProperty("BUDGET_V2_VAULT_WORKBOOK_ID") || config.workbookId;
+    requireValid(/^[A-Za-z0-9_-]{20,}$/.test(id) && !FORBIDDEN_HASHES.has(sha256(id)) && !config.forbiddenIds.includes(id), "wrong-vault-workbook");
+    const result = Sheets.Spreadsheets.get(id, { ranges: ["'Vault'!A:C"], includeGridData: true, fields: "spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue)))" });
+    requireValid(result.spreadsheetId === id && result.sheets?.length === 1 && result.sheets[0]?.properties?.title === "Vault" && result.sheets[0]?.data?.length === 1, "missing-vault-tab");
+    const data = result.sheets[0].data[0];
+    requireValid((data.startRow ?? 0) === 0 && (data.startColumn ?? 0) === 0, "wrong-vault-range");
+    const rows = (data.rowData ?? []).map((row2) => Array.from({ length: 3 }, (_, i) => row2.values?.[i]?.formattedValue ?? ""));
+    while (rows.length && rows[rows.length - 1].every((v) => v === "")) rows.pop();
+    return vaultRowsToCsv(rows);
+  }
   function dispatch(req) {
     requireStagingPassword(req.password);
     const actor = ACTOR;
-    if (req.action === "health") return { ...statusPayload(), vaultServiceUrl: vaultServiceUrl(props().getProperty("BUDGET_V2_PRIVATE_VAULT_URL")) };
+    if (req.action === "health") return statusPayload();
+    if (req.action === "vaultRead") return { ok: true, result: readVaultSheet() };
     const host = createHost();
     switch (req.action) {
       case "commit":
