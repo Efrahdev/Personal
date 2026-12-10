@@ -163,7 +163,6 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         vault_page.locator('#vault-search').fill('Sample savings')
                         assert vault_page.locator('.vault-record').count() == 1
                         assert vault_page.locator('.vault-field').count() == 0
-                        vault_page.goto(local_prefix + 'dist-site/vault.html')
                         fixture = vault_page.evaluate("""async () => {
                             const enc = new TextEncoder();
                             const b64 = bytes => btoa(String.fromCharCode(...bytes));
@@ -176,26 +175,51 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                             return ['ID,Encrypted data,Saved at','_meta,'+meta+',demo',id+',v1.'+b64(iv)+'.'+b64(ciphertext)+',demo'].join('\u005cn');
                         }""")
                         assert vault_page.locator('#vault-file').count() == 0
-                        vault_page.add_init_script(
-                            "window.__vaultReads=0; window.google={script:{run:{withSuccessHandler(ok){return {withFailureHandler(fail){return {getVaultCsv(){window.__vaultReads++;ok(" + json.dumps(fixture) + ");}}}}}}}};"
-                        )
-                        vault_page.bring_to_front()
-                        vault_page.goto(local_prefix + 'dist-private-vault/Vault.html')
-                        before = vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])')
-                        vault_page.locator('#vault-workspace').wait_for(state='visible')
-                        assert vault_page.locator('#vault-count').inner_text() == '1 records'
-                        assert 'literal note' not in vault_page.locator('body').inner_text()
-                        vault_page.locator('.vault-record button').click()
-                        assert '<b>literal note</b>' in vault_page.locator('body').inner_text()
-                        assert vault_page.locator('.vault-field dd b').count() == 0
-                        vault_page.locator('#vault-lock').click()
-                        assert vault_page.locator('#vault-workspace').is_hidden()
-                        assert vault_page.locator('.vault-record').count() == 0
-                        assert vault_page.evaluate('JSON.stringify([Object.keys(localStorage),Object.keys(sessionStorage)])') == before
-                        vault_page.locator('#vault-reopen').click()
-                        vault_page.locator('#vault-workspace').wait_for(state='visible')
-                        assert vault_page.locator('#vault-count').inner_text() == '1 records'
-                        assert vault_page.evaluate('window.__vaultReads') == 2
+                        live_context = browser.new_context(service_workers='block')
+                        live_page = live_context.new_page()
+                        calls = []
+                        endpoint = 'https://script.google.com/macros/s/synthetic-test/exec'
+                        def live_route(route):
+                            if route.request.url.startswith(local_prefix):
+                                route.continue_()
+                                return
+                            assert route.request.url == endpoint
+                            req = json.loads(route.request.post_data)
+                            calls.append(req['action'])
+                            assert req['password'] == 'synthetic-test-password'
+                            if req['action'] == 'health':
+                                reply = {'ok': True, 'schema': 'v2-finance-2', 'environment': 'staging-vault-test', 'configured': True, 'accessMode': 'password-staging'}
+                            elif req['action'] == 'snapshot':
+                                reply = {'ok': True, 'result': {'status': 'ok', 'basis': {'journalSeq': 0, 'configSeq': 0}, 'accounts': [], 'journal': {'changes': [], 'nextCursor': 0, 'hasMore': False}, 'configuration': {'changes': [], 'nextCursor': 0, 'hasMore': False}}}
+                            elif req['action'] == 'vaultRead':
+                                reply = {'ok': True, 'result': fixture}
+                            else:
+                                raise AssertionError(req['action'])
+                            route.fulfill(status=200, content_type='application/json', headers={'access-control-allow-origin': '*'}, body=json.dumps(reply))
+                        try:
+                            live_page.route('**/*', live_route)
+                            live_page.goto(local_prefix + 'dist-site/vault.html')
+                            live_page.wait_for_url('**/index.html?view=vault')
+                            live_page.locator('input[name="endpoint"]').fill(endpoint)
+                            live_page.locator('input[name="password"]').fill('synthetic-test-password')
+                            live_page.locator('[data-form="endpoint"] button[type="submit"]').click()
+                            live_frame = live_page.frame_locator('#vault-frame')
+                            live_frame.locator('#vault-workspace').wait_for(state='visible')
+                            assert live_frame.locator('#vault-count').inner_text() == '1 records'
+                            assert live_frame.locator('#vault-passphrase').is_hidden()
+                            live_frame.locator('.vault-record button').click()
+                            assert '<b>literal note</b>' in live_frame.locator('body').inner_text()
+                            assert live_frame.locator('.vault-field dd b').count() == 0
+                            live_frame.locator('#vault-lock').click()
+                            live_frame.locator('#vault-workspace').wait_for(state='visible')
+                            assert calls.count('vaultRead') == 2
+                            live_frame.locator('#vault-back').click()
+                            live_page.locator('#app').wait_for(state='visible')
+                            live_page.locator('.sidebar .vault-link').click()
+                            live_page.frame_locator('#vault-frame').locator('#vault-workspace').wait_for(state='visible')
+                            assert calls.count('vaultRead') == 3
+                        finally:
+                            live_context.close()
                         ui_page.bring_to_front()
                         original_url = ui_page.url
                         link.click()
@@ -210,7 +234,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     finally:
                         vault_page.close()
 
-                check_ui('Private Vault rereads sheet on reopen; public preview accepts no private CSV', vault_check)
+                check_ui('Vault reads through the existing Budget connection on open and refresh', vault_check)
 
                 def file_preview_check():
                     file_url = (root / 'dist-site' / 'index.html').as_uri() + '?preview=1'
@@ -247,7 +271,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v9');
+                            const cache = await caches.open('personal-financial-v2-shell-v10');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
