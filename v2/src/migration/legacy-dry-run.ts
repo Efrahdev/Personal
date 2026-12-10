@@ -93,12 +93,12 @@ export function migrateV1DryRun(source:LegacyExport,options:MigrationOptions){
   };
   const clearing=catalogue('v1-unknown-funding','clearing','Unresolved legacy funding');
   const seenAccounts=new Set<string>();
-  for(const [i,a] of configuredRows(config.accounts).entries()){
+  for(const a of configuredRows(config.accounts)){
     const id=identifier(a.id);requireValid(!seenAccounts.has(id),'duplicate-legacy-account');seenAccounts.add(id);
     const explicit=lookup(options.accountKinds,id);
     requireValid(explicit===undefined||['asset','liability','clearing'].includes(explicit),'invalid-account-kind-override');
     const kind=explicit as 'asset'|'liability'|'clearing'|undefined ?? (assets.has(String(a.cls))?'asset':undefined);
-    if(!kind){add('Config',i+1,'account-class-needs-policy');continue;}
+    if(!kind){add('Config',0,'account-class-needs-policy');continue;}
     accountIds.set(id,catalogue(prefix('v1-a-',id),kind,a.name));
   }
   for(const [archived,items] of [[false,configuredRows(config.cards)],[true,configuredRows(config.cardsRemoved??[])]] as const){
@@ -154,13 +154,23 @@ export function migrateV1DryRun(source:LegacyExport,options:MigrationOptions){
       }
       event=parseEvent(event);assertBalanced(post(event,index,true));
       converted.push({event,row,cycle,legacyId,createdAt:cell(r,15),savedAt:cell(r,16),legacyCycle:cell(r,2)});
-      total(candidateTotals,cycle,type,BigInt(amount),refund);
     }catch(e){rejected++;add('Entries',row,issueCode(e));}
   }
   converted.sort((a,b)=>a.event.date<b.event.date?-1:a.event.date>b.event.date?1:a.event.id<b.event.id?-1:a.event.id>b.event.id?1:0);
   const journal:Candidate[]=converted.map((c,i)=>({transactionId:c.event.id,revision:1,commitSeq:i+1,recordedAt:options.recordedAt,status:'active',event:c.event,lines:post(c.event,index,true)}));
   // Independent V2 projection validates every candidate posting and safe account totals.
   project(journal,index,calendarDate('9999-12-31'));
+  // Derive candidate totals from posted account kinds and sides, not from source row classification.
+  for(const j of journal){
+    const cycle=cycleContaining(j.event.date,25).id,t=candidateTotals.get(cycle)??empty();
+    for(const line of j.lines){
+      const kind=index.get(line.accountId)?.kind,n=BigInt(line.amount);
+      if(kind==='expense')t.expenditure+=line.side==='debit'?n:-n;
+      if(kind==='income')t.income+=line.side==='credit'?n:-n;
+    }
+    if(j.event.kind==='transfer'||j.event.kind==='card-payment')t.transfers+=BigInt(j.event.amount);
+    candidateTotals.set(cycle,t);
+  }
   const cycles=[...new Set([...sourceTotals.keys(),...candidateTotals.keys()])].sort().map(cycle=>{
     const s=sourceTotals.get(cycle)??empty(),c=candidateTotals.get(cycle)??empty();
     return {cycle,source:printable(s),candidate:printable(c),difference:printable({income:s.income-c.income,expenditure:s.expenditure-c.expenditure,transfers:s.transfers-c.transfers})};
