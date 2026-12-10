@@ -1,12 +1,19 @@
 import { integer, keys, record, requireValid, ValidationError } from '../domain/validation.js';
-export type ApiRequest =
+type ActionRequest =
  | {action:'health'}
  | {action:'commit';command:unknown}
  | {action:'configCommit';command:unknown}
  | {action:'pull';cursor:number;limit:number}
  | {action:'configPull';cursor:number;limit:number}
  | {action:'snapshot';journalCursor:number;configCursor:number;limit:number};
+export type ApiRequest=ActionRequest & {readonly password:string};
 export function parseApiRequest(input:unknown):ApiRequest{
+ const envelope=record(input),password=envelope.password;
+ requireValid(typeof password==='string'&&password.length>=16&&password.length<=256,'password-required');
+ const {password:_password,...body}=envelope;
+ return {...parseAction(body),password};
+}
+function parseAction(input:unknown):ActionRequest{
  const v=record(input);requireValid(typeof v.action==='string','invalid-action');
  switch(v.action){
   case 'health':keys(v,['action']);return {action:v.action};

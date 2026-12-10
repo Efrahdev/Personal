@@ -31,6 +31,7 @@ const FORBIDDEN_HASHES=new Set([
 ]);
 const TABS=['Accounts','Transactions','Ledger','ChangeLog','Operations','Config','FinancialConfig'] as const;
 const ACTOR='owner'; // Stable internal staging actor; not an authenticated identity.
+const PASSWORD_PROPERTY='BUDGET_V2_STAGING_PASSWORD';
 const PUBLIC_SYNTHETIC_FLAG='BUDGET_V2_PUBLIC_SYNTHETIC';
 const props=()=>PropertiesService.getScriptProperties();
 const hex=(a:number[])=>a.map(n=>(n<0?n+256:n).toString(16).padStart(2,'0')).join('');
@@ -66,7 +67,7 @@ function snapshot(host:DurableHost,journalCursor:number,configCursor:number,limi
 }
 function statusPayload(){
  const c=runtimeConfig(),state=readState(createHost()),p=props();
- return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true,accessMode:p.getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled'?'anonymous-synthetic':'disabled'};
+ return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true,accessMode:passwordConfigured()?'password-staging':'disabled'};
 }
 
 /** Run once from the Apps Script editor opened from the synthetic staging workbook. */
@@ -104,15 +105,25 @@ export function setupBudgetV2Staging(){
 }
 export function getStagingStatus(){return statusPayload();}
 
-/** Deployment safety switch, not a caller credential. Never enable for real financial data. */
-function requirePublicSynthetic(){
- requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled','synthetic-access-disabled');
- runtimeConfig(); // Recheck the existing workbook pin, schema and known forbidden hashes before dispatch.
+/** Password is held in owner-controlled Script Properties, not in public source or URLs. */
+function passwordConfigured(){
+ const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
+ return p.getProperty(PUBLIC_SYNTHETIC_FLAG)!=='enabled'&&typeof secret==='string'&&secret.length>=16&&secret.length<=256;
+}
+function requireStagingPassword(password:string){
+ const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
+ requireValid(p.getProperty(PUBLIC_SYNTHETIC_FLAG)!=='enabled','anonymous-access-must-be-disabled');
+ requireValid(typeof secret==='string'&&secret.length>=16&&secret.length<=256,'password-not-configured');
+ // Compare fixed-size digests without early exit. Never log credentials.
+ const expected=sha256(secret),actual=sha256(password);
+ let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^actual.charCodeAt(i);
+ requireValid(diff===0,'incorrect-password');
+ runtimeConfig();
 }
 function writer(host:DurableHost){return new DurableWriter(host,a=>a===ACTOR,a=>a===ACTOR);}
 function configWriter(host:DurableHost){return new ConfigWriter(host,a=>a===ACTOR,()=>today());}
 function dispatch(req:ApiRequest):unknown{
- requirePublicSynthetic();
+ requireStagingPassword(req.password);
  const actor=ACTOR;
  if(req.action==='health')return statusPayload();
  const host=createHost();

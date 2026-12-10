@@ -15,11 +15,11 @@ function endpointUrl(value:string):string{
 /** Thin transport adapter. Uses a plain-text JSON body to avoid Apps Script CORS preflight. */
 export class BudgetApi {
   readonly endpoint:string;
-  constructor(endpoint:string){this.endpoint=endpointUrl(endpoint);}
+  constructor(endpoint:string,private readonly password:string){this.endpoint=endpointUrl(endpoint);requireValid(typeof password==='string'&&password.length>=16&&password.length<=256,'password-required');}
   private async post<T>(body:Record<string,unknown>):Promise<T>{
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
     try{
-      const response=await fetch(this.endpoint,{method:'POST',body:JSON.stringify(body),redirect:'follow',credentials:'omit',signal:controller.signal});
+      const response=await fetch(this.endpoint,{method:'POST',body:JSON.stringify({...body,password:this.password}),redirect:'follow',credentials:'omit',cache:'no-store',signal:controller.signal});
       if(!response.ok)throw new ApiError('http-'+response.status);
       let payload:unknown;try{payload=await response.json();}catch{throw new ApiError('bad-reply');}
       if(payload===null||typeof payload!=='object'||Array.isArray(payload))throw new ApiError('bad-reply');
