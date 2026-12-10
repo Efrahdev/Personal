@@ -96,7 +96,13 @@ export class FinancialReplica {
       if(!db.objectStoreNames.contains('configReceipts'))db.createObjectStore('configReceipts',{keyPath:'receiptKey'});
       if(!db.objectStoreNames.contains('configOutbox'))db.createObjectStore('configOutbox',{keyPath:'operationId'}).createIndex('ackSeq','ackSeq',{unique:true});
     };
-    const db=await request(r);db.onversionchange=()=>db.close();return new FinancialReplica(db);
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      let settled=false;const timer=window.setTimeout(()=>{if(settled)return;settled=true;reject(new Error('local-database-open-timeout'));},15000);
+      r.onblocked=()=>{if(settled)return;settled=true;window.clearTimeout(timer);reject(new Error('local-database-upgrade-blocked'));};
+      r.onerror=()=>{if(settled)return;settled=true;window.clearTimeout(timer);reject(r.error??new Error('local-database-open-failed'));};
+      r.onsuccess=()=>{const opened=r.result;if(settled){opened.close();return;}settled=true;window.clearTimeout(timer);opened.onversionchange=()=>opened.close();resolve(opened);};
+    });
+    return new FinancialReplica(db);
   }
   close():void{this.db.close();}
   private async tx<T>(stores:string[],mode:IDBTransactionMode,work:(t:IDBTransaction)=>Promise<T>):Promise<T>{
