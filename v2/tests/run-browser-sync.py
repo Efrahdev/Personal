@@ -394,6 +394,18 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
 
                 check_ui('linked Vault restores after full app reload and password unlock (synthetic endpoint)', linked_vault_refresh_check)
 
+                def closed_dialog_check():
+                    ui_page.goto(local_prefix + 'dist-site/index.html?preview=1')
+                    ui_page.locator('.app-shell').wait_for()
+                    assert ui_page.locator('#entry-dialog').is_hidden(), 'Closed entry editor must not appear'
+                    assert ui_page.locator('#budget-dialog').is_hidden(), 'Closed budget editor must not appear'
+                    ui_page.locator('#addTop').click()
+                    assert ui_page.locator('#entry-dialog').is_visible()
+                    ui_page.locator('#entry-dialog [data-act="close-entry"]').first.click()
+                    assert ui_page.locator('#entry-dialog').is_hidden(), 'Closed entry editor must disappear'
+
+                check_ui('V1 styling never reveals closed V2 native dialogs', closed_dialog_check)
+
                 results.extend(ui_results)
                 ui_context.close()
                 print(json.dumps({'browser': browser.version, 'results': results}, indent=2))
