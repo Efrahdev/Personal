@@ -1,0 +1,23 @@
+{
+  "name": "budget-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:browser": "python tests/run-browser-sync.py",
+    "test:ci": "npm test && npm run test:browser",
+    "bundle:apps-script": "npm run build && node scripts/build-apps-script.mjs",
+    "verify:apps-script": "node scripts/verify-apps-script-bundle.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "verify:site": "node scripts/verify-site-bundle.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "esbuild": "0.25.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

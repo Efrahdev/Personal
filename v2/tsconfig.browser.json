@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.json","compilerOptions":{"lib":["ES2020","DOM"],"outDir":"dist-browser"},"include":["src/browser/**/*.ts"],"exclude":[]}

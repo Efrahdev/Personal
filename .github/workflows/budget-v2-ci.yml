@@ -1,0 +1,117 @@
+name: Personal V2 financial checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: budget-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  financial:
+    permissions:
+      contents: write
+      pages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Personal V2 source
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned TypeScript dependency
+        run: npm install --no-package-lock --ignore-scripts
+        working-directory: v2
+      - name: Compile server and browser code and run financial tests
+        run: npm test
+        working-directory: v2
+      - name: Build deployable Apps Script staging bundle
+        run: npm run bundle:apps-script
+        working-directory: v2
+      - name: Verify generated Apps Script package
+        run: npm run verify:apps-script
+        working-directory: v2
+      - name: Build financial web app preview
+        run: npm run build:site
+        working-directory: v2
+      - name: Verify financial web app preview
+        run: npm run verify:site
+        working-directory: v2
+      - name: Set up Python for Chromium browser test
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: python -m pip install playwright
+      - name: Install Chromium
+        run: python -m playwright install chromium
+      - name: Run real Chromium IndexedDB synchronisation tests
+        run: npm run test:browser
+        working-directory: v2
+      - name: Publish verified Apps Script files for direct copy
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: v2
+        run: |
+          mkdir -p deploy/apps-script
+          cp dist-apps-script/Code.gs deploy/apps-script/Code.gs
+          cp dist-apps-script/appsscript.json deploy/apps-script/appsscript.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/apps-script/Code.gs deploy/apps-script/appsscript.json
+          if git diff --cached --quiet; then
+            echo "Apps Script deployment files are already current."
+          else
+            git commit -m "build(v2): publish verified Apps Script deployment files"
+            git push origin HEAD:refs/heads/main
+          fi
+      - name: Upload Apps Script staging package
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-apps-script-staging
+          path: |
+            v2/dist-apps-script/Code.gs
+            v2/dist-apps-script/appsscript.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload financial app preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-financial-app-preview
+          path: v2/dist-site/**
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Configure GitHub Pages for Personal
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+      - name: Upload GitHub Pages site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: v2/dist-site
+
+  deploy-site:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Efrahdev/Personal'
+    needs: financial
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Personal V2 frontend
+        id: deployment
+        uses: actions/deploy-pages@v4
