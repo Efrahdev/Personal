@@ -79,7 +79,7 @@ function navButton(key:string,label:string,icon:string){
 }
 const icons={overview:'◫',transactions:'≡',cards:'▣',wealth:'◇',setup:'⚙'};
 function renderConnect(){
- root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">SYNTHETIC STAGING</div><h1>Open your staging workspace.</h1><p class="connect-copy">No sign-in or email code is required. Connect only to the isolated synthetic staging service. Anyone with access to its endpoint can read and modify test data.</p><form data-form="endpoint" class="stack"><label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label><button class="primary" type="submit">Connect staging service</button><p class="form-hint">The verified endpoint is remembered on this device.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic data only · No authentication · Google Sheets authoritative</div></section></main>';
+ root!.innerHTML='<main class="connect-shell"><section class="connect-card"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="eyebrow">PASSWORD-PROTECTED STAGING</div><h1>Unlock your workspace.</h1><p class="connect-copy">Enter your staging password. No email, verification code or account registration.</p><form data-form="endpoint" class="stack">'+(endpoint?'<details><summary>Staging connection</summary>':'')+'<label>Staging Apps Script web-app URL<input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+html(endpoint)+'"></label>'+(endpoint?'</details>':'')+'<label>Password<input name="password" type="password" minlength="16" maxlength="256" required autocomplete="current-password"></label><button class="primary" type="submit">Unlock workspace</button>'+(syncError?'<p class="error-text" role="alert">'+html(syncError==='incorrect-password'?'Incorrect password.':syncError)+'</p>':'')+'<p class="form-hint">The password is kept in memory only and is not saved by Budget V2.</p></form><div class="connect-foot"><span class="status-dot"></span>Synthetic staging · Google Sheets authoritative</div></section></main>';
 }
 function renderLoading(){
  root!.innerHTML='<main class="loading-shell"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="loader"></div><h2>Opening your financial workspace</h2><p>'+html(startupStage)+'</p></main>';
@@ -202,27 +202,27 @@ function renderWorkspace(){
  const content=view==='overview'?renderOverview(report):view==='transactions'?renderTransactions(report):view==='cards'?renderCards(report):view==='wealth'?renderWealth(report):renderSetup(report);
  const pendingText=busy?'Synchronising':syncError?html(syncError):'All changes synced';
  const pendingClass=busy?'sync':syncError?'error':'ok';
- root!.innerHTML='<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="topbar-right"><span class="environment-pill">'+(previewMode?'SYNTHETIC PREVIEW':'SYNTHETIC STAGING')+'</span><span class="sync-indicator '+(previewMode?'preview':pendingClass)+'" aria-live="polite"><i></i>'+(previewMode?'Read-only demo':pendingText)+'</span>'+(previewMode?'':'<button type="button" class="icon-button" data-act="sync" title="Synchronise now" aria-label="Synchronise now">↻</button>')+'</div></header><div class="app-layout"><aside class="sidebar"><nav aria-label="Primary navigation"><div class="sidebar-label">WORKSPACE</div>'+navButton('overview','Overview',icons.overview)+navButton('transactions','Transactions',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+'<div class="sidebar-label second">MANAGE</div>'+navButton('setup','Setup',icons.setup)+'</nav><div class="sidebar-bottom"><span class="status-dot"></span><span>'+(previewMode?'Synthetic sample data only':'Google Sheets authoritative')+'</span></div></aside><main class="main-content"><div class="page-heading"><div><div class="eyebrow">'+html(environment)+'</div><h1>'+title+'</h1><p>As of '+fmtDate(today())+' · Budget cycle starts on the 25th</p></div><button type="button" class="primary" data-act="add">＋ Add entry</button></div>'+(previewMode?'<div class="preview-banner" role="status"><strong>Prototype preview</strong><span>Sample data only · Read-only · No connection to Apps Script or Google Sheets</span></div>':'')+'<div class="notice-line" role="status" aria-live="polite">'+(notice?html(notice):'')+(syncError?'<span class="error-text">'+html(syncError)+'</span>':'')+'</div><div class="page-content">'+content+'</div></main></div><nav class="mobile-nav" aria-label="Primary navigation">'+navButton('overview','Home',icons.overview)+navButton('transactions','Activity',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+navButton('setup','Setup',icons.setup)+'</nav>'+renderEntryDialog()+renderBudgetDialog(report)+'</div>';
+ root!.innerHTML='<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-mark">b</span><span>budget<span class="brand-v2"> V2</span></span></div><div class="topbar-right"><span class="environment-pill">'+(previewMode?'SYNTHETIC PREVIEW':'SYNTHETIC STAGING')+'</span><span class="sync-indicator '+(previewMode?'preview':pendingClass)+'" aria-live="polite"><i></i>'+(previewMode?'Read-only demo':pendingText)+'</span>'+(previewMode?'':'<button type="button" class="icon-button" data-act="sync" title="Synchronise now" aria-label="Synchronise now">↻</button><button type="button" class="icon-button" data-act="lock" title="Lock workspace" aria-label="Lock workspace" '+(busy?'disabled':'')+'>⇥</button>')+'</div></header><div class="app-layout"><aside class="sidebar"><nav aria-label="Primary navigation"><div class="sidebar-label">WORKSPACE</div>'+navButton('overview','Overview',icons.overview)+navButton('transactions','Transactions',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+'<div class="sidebar-label second">MANAGE</div>'+navButton('setup','Setup',icons.setup)+'</nav><div class="sidebar-bottom"><span class="status-dot"></span><span>'+(previewMode?'Synthetic sample data only':'Google Sheets authoritative')+'</span></div></aside><main class="main-content"><div class="page-heading"><div><div class="eyebrow">'+html(environment)+'</div><h1>'+title+'</h1><p>As of '+fmtDate(today())+' · Budget cycle starts on the 25th</p></div><button type="button" class="primary" data-act="add">＋ Add entry</button></div>'+(previewMode?'<div class="preview-banner" role="status"><strong>Prototype preview</strong><span>Sample data only · Read-only · No connection to Apps Script or Google Sheets</span></div>':'')+'<div class="notice-line" role="status" aria-live="polite">'+(notice?html(notice):'')+(syncError?'<span class="error-text">'+html(syncError)+'</span>':'')+'</div><div class="page-content">'+content+'</div></main></div><nav class="mobile-nav" aria-label="Primary navigation">'+navButton('overview','Home',icons.overview)+navButton('transactions','Activity',icons.transactions)+navButton('cards','Cards',icons.cards)+navButton('wealth','Wealth',icons.wealth)+navButton('setup','Setup',icons.setup)+'</nav>'+renderEntryDialog()+renderBudgetDialog(report)+'</div>';
  if(view==='transactions')applyTransactionFilters();
 }
 function render(){
  if(previewMode){if(!model){renderLoading();return;}renderWorkspace();return;}
- if(syncError&&!model){renderStartupFailure();return;}
+ if(syncError&&!model&&api&&replica){renderStartupFailure();return;}
  if(connecting&&!model){renderLoading();return;}
  if(!api||!replica){renderConnect();return;}
  if(!model){renderLoading();return;}
  renderWorkspace();
 }
 function showNotice(message:string){notice=message;render();window.setTimeout(()=>{if(notice===message){notice='';render();}},3500);}
-async function connectStaging(){
+async function connectStaging(password:string){
  if(connecting||busy)return;
  if(!endpoint){renderConnect();return;}
  connecting=true;syncError='';
  try{
   startupStage='Verifying the synthetic staging service';renderLoading();
-  const client=new BudgetApi(endpoint);
+  const client=new BudgetApi(endpoint,password);
   const status=await client.health() as Record<string,unknown>;
-  if(status.schema!=='v2-finance-2'||typeof status.environment!=='string'||!status.environment.startsWith('staging-')||status.configured!==true||status.accessMode!=='anonymous-synthetic')throw new ApiError('wrong-staging-environment');
+  if(status.schema!=='v2-finance-2'||typeof status.environment!=='string'||!status.environment.startsWith('staging-')||status.configured!==true||status.accessMode!=='password-staging')throw new ApiError('wrong-staging-environment');
   environment=status.environment;
   startupStage='Opening the local financial database';renderLoading();
   const opened=await FinancialReplica.open(environment,'owner');
@@ -231,10 +231,13 @@ async function connectStaging(){
  }catch(e){syncError=e instanceof ApiError?e.code:e instanceof Error?e.message:'connection-failed';}
  finally{connecting=false;render();}
 }
+function lockWorkspace(){
+ if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
+ api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;
+}
 function changeConnection(){
  if(connecting||busy)return;
- if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
- api=null;replica?.close();replica=null;model=null;environment='';syncError='';renderConnect();
+ lockWorkspace();syncError='';renderConnect();
 }
 async function syncNow():Promise<boolean>{
  if(!api||!replica||busy)return false;
@@ -270,6 +273,7 @@ async function syncNow():Promise<boolean>{
   if(syncTimer===undefined)syncTimer=window.setInterval(()=>{void syncNow();},30000);
  }catch(e){
   syncError=e instanceof ApiError?e.code:e instanceof Error?e.message:'sync-failed';
+  if(['incorrect-password','password-required','password-not-configured','anonymous-access-must-be-disabled'].includes(syncError))lockWorkspace();
  }finally{busy=false;render();}
  return succeeded;
 }
@@ -338,9 +342,9 @@ root.addEventListener('click',event=>{
  if(action==='sync'){void syncNow();return;}
  if(action==='retry-startup'){
   if(api&&replica){void syncNow();return;}
-  void connectStaging();return;
+  renderConnect();return;
  }
- if(action==='return-connection'){changeConnection();return;}
+ if(action==='return-connection'||action==='lock'){changeConnection();return;}
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}
  if(action==='delete'){const idValue=button.dataset.id;if(idValue)void deleteEntry(idValue).catch(e=>showNotice(e instanceof Error?e.message:'delete-failed'));return;}
@@ -365,7 +369,8 @@ root.addEventListener('submit',event=>{
    if(kind==='endpoint'){
     if(connecting||busy)return;
     const fd=new FormData(form);endpoint=String(fd.get('endpoint')||'').trim();
-    await connectStaging();return;
+    const password=String(fd.get('password')||'');
+    await connectStaging(password);return;
    }
    if(kind==='entry'){await saveEntry(form);return;}
    if(kind==='budget'){await saveBudget(form);return;}
@@ -376,6 +381,5 @@ window.addEventListener('online',()=>{void syncNow();});
 window.addEventListener('beforeunload',()=>{if(syncTimer!==undefined)window.clearInterval(syncTimer);});
 void (async()=>{
  if(previewMode){environment='SYNTHETIC PREVIEW';model=createPreviewModel(today());render();return;}
- if(!endpoint){render();return;}
- await connectStaging();
+ render();
 })();
