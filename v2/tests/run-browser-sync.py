@@ -234,7 +234,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v6');
+                            const cache = await caches.open('personal-financial-v2-shell-v7');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
