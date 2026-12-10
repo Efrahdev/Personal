@@ -30,10 +30,10 @@ export function statementWindow(date:CalendarDate,day:number,due:DueRule,ruleVer
 export interface StatementAssignment {readonly transactionId:string;readonly statementId:string;}
 interface Movement {date:CalendarDate;amount:bigint;statementId:string|null;adjustment:boolean;}
 function allocate(windows:readonly StatementWindow[],movements:readonly Movement[],date:CalendarDate){
-  const billed=new Map<string,bigint>();let pool=0n;
-  for(const m of movements)if(m.date<=date){if(m.statementId===null)pool-=m.amount;else billed.set(m.statementId,(billed.get(m.statementId)??0n)+m.amount);}
-  for(const amount of billed.values())if(amount<0n)pool-=amount;
-  const rows=windows.map(w=>{const amount=billed.get(w.id)??0n,paid=amount>0n?(pool<amount?pool:amount):0n;pool-=paid;return {window:w,billed:amount,paid,left:amount>0n?amount-paid:0n};});
+  const billed=new Map<string,bigint>();let pool=BigInt(0);
+  for(const m of movements)if(m.date<=date){if(m.statementId===null)pool-=m.amount;else billed.set(m.statementId,(billed.get(m.statementId)??BigInt(0))+m.amount);}
+  for(const amount of billed.values())if(amount<BigInt(0))pool-=amount;
+  const rows=windows.map(w=>{const amount=billed.get(w.id)??BigInt(0),paid=amount>BigInt(0)?(pool<amount?pool:amount):BigInt(0);pool-=paid;return {window:w,billed:amount,paid,left:amount>BigInt(0)?amount-paid:BigInt(0)};});
   return {rows,credit:pool};
 }
 /** Current or historical position from explicit versioned windows and canonical journal. */
@@ -42,31 +42,31 @@ export function cardReport(history:readonly JournalRevision[],accounts:ReadonlyM
   const ordered=[...windows].sort((a,b)=>a.statementDate.localeCompare(b.statementDate)),byId=new Map<string,StatementWindow>();let previous:StatementWindow|undefined;
   for(const w of ordered){identifier(w.id);calendarDate(w.start);calendarDate(w.statementDate);calendarDate(w.dueDate);integer(w.ruleVersion,1);requireValid(!byId.has(w.id)&&w.start<=w.statementDate&&w.dueDate>w.statementDate&&(!previous||w.start===addDays(previous.statementDate,1)),'invalid-statement-windows');byId.set(w.id,w);previous=w;}
   const assigned=new Map<string,string>();for(const a of assignments){identifier(a.transactionId);requireValid(byId.has(a.statementId)&&!assigned.has(a.transactionId),'invalid-statement-assignment');assigned.set(a.transactionId,a.statementId);}
-  const movements:Movement[]=[];let debt=0n;
+  const movements:Movement[]=[];let debt=BigInt(0);
   for(const r of activeAsOf(history,asOf,cutoff)){
     const expected=post(r.event,accounts,true);requireValid(expected.length===r.lines.length&&expected.every((l,i)=>{const a=r.lines[i];return a&&a.accountId===l.accountId&&a.side===l.side&&a.amount===l.amount;}),'posting-mismatch');
     const line=r.lines.find(l=>l.accountId===cardId);if(!line)continue;
-    const amount=BigInt(line.amount)*(line.side==='credit'?1n:-1n);debt+=amount;
+    const amount=BigInt(line.amount)*(line.side==='credit'?BigInt(1):-BigInt(1));debt+=amount;
     const e=r.event;let statementId:string|null=null,adjustment=false;
-    if(e.kind==='card-payment'){requireValid(amount<0n&&!assigned.has(e.id),'invalid-card-payment');}
+    if(e.kind==='card-payment'){requireValid(amount<BigInt(0)&&!assigned.has(e.id),'invalid-card-payment');}
     else if(e.kind==='expense'||e.kind==='refund'){
       requireValid(!assigned.has(e.id),'unexpected-statement-assignment');const w=ordered.find(w=>w.start<=e.date&&e.date<=w.statementDate);requireValid(w,'missing-statement-window');statementId=w.id;
     }else if(e.kind==='reconciliation'){const id=assigned.get(e.id);requireValid(id&&byId.has(id),'unassigned-card-adjustment');statementId=id;adjustment=true;}
     else requireValid(false,'unsupported-card-movement');
     movements.push({date:e.date,amount,statementId,adjustment});
   }
-  const current=allocate(ordered,movements,asOf);let dueNow=0n,upcoming=0n;
-  const rows=current.rows.filter(r=>r.window.start<=asOf||r.billed!==0n).map(r=>{
+  const current=allocate(ordered,movements,asOf);let dueNow=BigInt(0),upcoming=BigInt(0);
+  const rows=current.rows.filter(r=>r.window.start<=asOf||r.billed!==BigInt(0)).map(r=>{
     const w=r.window,closed=w.statementDate<asOf;if(closed)dueNow+=r.left;else upcoming+=r.left;
     let onTime:boolean|null=null;
-    if(closed&&r.billed>0n&&r.left===0n){
+    if(closed&&r.billed>BigInt(0)&&r.left===BigInt(0)){
       const deadline=w.dueDate<asOf?w.dueDate:asOf;
       // A later issuer/opening correction can change the historical billed amount;
       // without issuer history we cannot honestly classify its timeliness.
       const lateAdjustment=movements.some(m=>m.adjustment&&m.date>deadline&&m.statementId!==null&&byId.get(m.statementId)!.statementDate<=w.statementDate);
-      if(!lateAdjustment){const then=allocate(ordered,movements,deadline).rows.find(x=>x.window.id===w.id)!;onTime=then.left===0n&&then.billed===r.billed;}
+      if(!lateAdjustment){const then=allocate(ordered,movements,deadline).rows.find(x=>x.window.id===w.id)!;onTime=then.left===BigInt(0)&&then.billed===r.billed;}
     }
-    const status=!closed?'upcoming':r.billed<=0n?'nothing-to-pay':r.left===0n?(onTime===null?'paid-timing-unknown':onTime?'paid':'paid-late'):w.dueDate<asOf?'overdue':w.dueDate===asOf?'due-today':'outstanding';
+    const status=!closed?'upcoming':r.billed<=BigInt(0)?'nothing-to-pay':r.left===BigInt(0)?(onTime===null?'paid-timing-unknown':onTime?'paid':'paid-late'):w.dueDate<asOf?'overdue':w.dueDate===asOf?'due-today':'outstanding';
     return {...w,billed:checkedPaise(r.billed),paid:checkedPaise(r.paid),outstanding:checkedPaise(r.left),closed,onTime,status};
   });
   requireValid(dueNow+upcoming-current.credit===debt,'card-ledger-mismatch');
