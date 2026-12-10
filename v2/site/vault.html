@@ -30,9 +30,9 @@
 </aside>
 <div class="vault-content">
 <section id="vault-import" class="panel vault-import">
-<h2>Open your private Vault</h2><p>Records are read directly from your private Google Sheet.</p>
-<div id="vault-passphrase" hidden><label>Existing Vault passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Unlock existing Vault</button></div>
-<button id="vault-reopen" type="button" class="primary" hidden>Open Vault from Google Sheets</button>
+<h2>Vault</h2><p>Records are read directly from Google Sheets.</p>
+<div id="vault-passphrase" hidden><label>Original record passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Open existing records</button></div>
+<button id="vault-reopen" type="button" class="primary" hidden>Retry</button>
 <p id="vault-status" role="status" aria-live="polite"></p>
 </section>
 <section id="vault-workspace" hidden>
@@ -44,5 +44,5 @@
 <div id="vault-groups"></div>
 <div class="vault-tools"><label>Search Vault<input id="vault-search" type="search" autocomplete="off" placeholder="Search by item name"></label><button id="vault-lock" type="button" class="secondary">Lock Vault</button></div>
 </section>
-<noscript>JavaScript and browser cryptography are required to open this private Vault.</noscript>
+<noscript>JavaScript is required to open Vault.</noscript>
 </div></main></body></html>
