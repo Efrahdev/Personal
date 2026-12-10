@@ -51,3 +51,11 @@
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* Startup diagnostics: never leave a failed initial sync on an endless loader. */
+.startup-error{width:min(100%,520px);margin-top:10px;padding:22px;text-align:left;background:var(--surface);border:1px solid var(--line-strong);border-radius:16px;box-shadow:var(--shadow)}
+.startup-error h2{margin:8px 0 12px;color:var(--ink);font-size:20px;line-height:1.25}
+.startup-error p{margin:9px 0;color:var(--muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.startup-error code{display:inline-block;padding:3px 7px;border-radius:6px;background:var(--red-soft);color:var(--red);font-size:12px}
+.startup-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
