@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: budget-v2-${{ github.ref }}
@@ -39,28 +39,12 @@ jobs:
       - name: Verify generated Apps Script package
         run: npm run verify:apps-script
         working-directory: v2
-      - name: Upload Apps Script staging package
-        uses: actions/upload-artifact@v4
-        with:
-          name: budget-v2-apps-script-staging
-          path: |
-            v2/dist-apps-script/Code.gs
-            v2/dist-apps-script/appsscript.json
-          if-no-files-found: error
-          retention-days: 14
       - name: Build financial web app preview
         run: npm run build:site
         working-directory: v2
       - name: Verify financial web app preview
         run: npm run verify:site
         working-directory: v2
-      - name: Upload financial app preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: budget-v2-financial-app-preview
-          path: v2/dist-site/**
-          if-no-files-found: error
-          retention-days: 14
       - name: Set up Python for Chromium browser test
         uses: actions/setup-python@v5
         with:
@@ -72,3 +56,35 @@ jobs:
       - name: Run real Chromium IndexedDB synchronisation tests
         run: npm run test:browser
         working-directory: v2
+      - name: Publish verified Apps Script files for direct copy
+        if: github.event_name == 'push' && github.ref == 'refs/heads/architecture/v2'
+        working-directory: v2
+        run: |
+          mkdir -p deploy/apps-script
+          cp dist-apps-script/Code.gs deploy/apps-script/Code.gs
+          cp dist-apps-script/appsscript.json deploy/apps-script/appsscript.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/apps-script/Code.gs deploy/apps-script/appsscript.json
+          if git diff --cached --quiet; then
+            echo "Apps Script deployment files are already current."
+          else
+            git commit -m "build(v2): publish verified Apps Script deployment files"
+            git push origin HEAD:refs/heads/architecture/v2
+          fi
+      - name: Upload Apps Script staging package
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-apps-script-staging
+          path: |
+            v2/dist-apps-script/Code.gs
+            v2/dist-apps-script/appsscript.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload financial app preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-v2-financial-app-preview
+          path: v2/dist-site/**
+          if-no-files-found: error
+          retention-days: 14
