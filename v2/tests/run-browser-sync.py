@@ -265,7 +265,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         assert cache_page.locator('#vault-app').count() == 0
                         # Verify the two separate offline shell keys after both navigations.
                         assert cache_page.evaluate("""async () => {
-                            const cache = await caches.open('personal-financial-v2-shell-v7');
+                            const cache = await caches.open('personal-financial-v2-shell-v8');
                             const index = await cache.match(new URL('./index.html',location.href));
                             const vault = await cache.match(new URL('./vault.html',location.href));
                             return !!index && !!vault && (await index.text()).includes('id="app"') && (await vault.text()).includes('id="vault-app"');
@@ -280,6 +280,39 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                         cache_context.close()
 
                 check_ui('real service worker keeps Budget and Vault routes separate online and offline', vault_cache_check)
+
+                def vault_file_reference_check():
+                    # Actual Chromium structured-clone of a file handle, independent of the native chooser.
+                    # OPFS holds only a synthetic fixture in this disposable test context.
+                    page = ui_context.new_page()
+                    try:
+                        page.goto(local_prefix + 'tests/browser-sync.html')
+                        page.wait_for_function('Array.isArray(window.testResults)')
+                        result = page.evaluate("""async () => {
+                            const m = await import('/dist-browser/browser/vault-file-reference.js');
+                            const root = await navigator.storage.getDirectory();
+                            const handle = await root.getFileHandle('synthetic-vault.csv',{create:true});
+                            const stream = await handle.createWritable();
+                            await stream.write('synthetic only');await stream.close();
+                            await m.rememberVaultFile(handle);
+                            const restored = await m.savedVaultFile();
+                            return !!restored && await restored.isSameEntry(handle);
+                        }""")
+                        assert result, 'Browser could not persist the synthetic file reference'
+                        page.reload()
+                        result = page.evaluate("""async () => {
+                            const m = await import('/dist-browser/browser/vault-file-reference.js');
+                            const restored = await m.savedVaultFile();
+                            const file = restored && await restored.getFile();
+                            const correct = !!file && await file.text()==='synthetic only';
+                            await m.forgetVaultFile();
+                            return correct && (await m.savedVaultFile())===null;
+                        }""")
+                        assert result, 'File reference failed to survive reload or Forget'
+                    finally:
+                        page.close()
+
+                check_ui('Chromium restores a durable file handle after reload and forget removes it', vault_file_reference_check)
 
                 results.extend(ui_results)
                 ui_context.close()
