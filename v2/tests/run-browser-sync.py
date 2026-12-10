@@ -90,7 +90,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                 def cards_check():
                     ui_page.locator('.navbar [data-view="cards"]').click()
                     body = ui_page.locator('body').inner_text()
-                    assert 'Total owed on cards' in body, 'Card summary missing: '+body[:1200]
+                    assert 'total owed on cards' in body.lower(), 'Card summary missing: '+body[:1200]
                     assert 'Billed outstanding' in body, 'Card bill label missing: '+body[:1200]
                     assert ui_page.locator('.ctile').count() >= 1, 'No card tiles'
                     ui_page.locator('.ct-hist summary').first.click()
@@ -124,12 +124,17 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     ui_page.locator('#addTop').click()
                     ui_page.locator('#entry-dialog').wait_for()
                     ui_page.locator('#entry-dialog input[name="amount"]').fill('1.00')
+                    ui_page.locator('#entry-dialog select[name="categoryAccount"]:visible').select_option(index=1)
+                    ui_page.locator('#entry-dialog select[name="fundingAccount"]:visible').select_option(index=1)
+                    assert ui_page.locator('#entry-dialog form').evaluate('(form) => form.checkValidity()'), 'Entry form invalid'
                     ui_page.locator('#entry-dialog button[type="submit"]').click()
+                    ui_page.locator('.notice-line').filter(has_text='Read-only prototype: no transaction was saved.').wait_for(timeout=5000)
                     assert 'Read-only prototype: no transaction was saved.' in ui_page.locator('.notice-line').inner_text(), 'Transaction result: '+ui_page.locator('.notice-line').inner_text()
                     ui_page.locator('.ovx-spend summary').click()
                     ui_page.locator('.main-content [data-act="open-budget"]').click()
                     ui_page.locator('#budget-dialog').wait_for()
                     ui_page.locator('#budget-dialog button[type="submit"]').click()
+                    ui_page.locator('.notice-line').filter(has_text='Read-only prototype: no budget changes were saved.').wait_for(timeout=5000)
                     assert 'Read-only prototype: no budget changes were saved.' in ui_page.locator('.notice-line').inner_text(), 'Budget result: '+ui_page.locator('.notice-line').inner_text()
 
                 check_ui('preview forms cannot save or mutate data', read_only_check)
