@@ -74,3 +74,5 @@ The family phone book. Tap the **contacts button** beside **+** (on Notes, besid
 ## Install on a phone
 
 Open `https://efrahdev.github.io/budget/` in Chrome → **⋮ → Install app** (or **Add to Home screen**). On iPhone, use Safari → **Share → Add to Home Screen**.
+
+<!-- 2026-12-10: republish the unchanged V1 application after restoring the original Pages source. -->
