@@ -2941,7 +2941,8 @@ const API = {
   async putFix(card, sd, v) { queue({t: 'fix', card, sd, v}); },
   async replaceAll(data) {
     const txns = [];
-    for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) txns.push(txnBody(Object.assign({}, t, {id})));
+    // An investment link travels in the sheet's Card column as inv:<id>, exactly as flush() sends it.
+    for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) { const b = txnBody(Object.assign({}, t, {id})); txns.push(b.inv ? Object.assign({}, b, {card: INV_PFX + b.inv}) : b); }
     queue({t: 'replace', config: clone(data.config), txns, balances: clone(data.balances || {}), cardfix: clone(data.cardfix || {})});
   }
 };
