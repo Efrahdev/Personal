@@ -74,9 +74,11 @@ test('only the last 8 sets are kept, and nothing outside the backup folder is bi
   // Someone moves the first set's data copy out of the backup folder: it must never be binned from there.
   const first = JSON.parse(gas.store.BACKUP_SETS)[0];
   const moved = gas.drive.files[first.files[0]]; moved.parents = new Set(['folder_elsewhere']);
-  for (let i = 0; i < 10; i++) gas.gs.weeklyBackup();
+  const made = [];
+  for (let i = 0; i < 10; i++) { gas.gs.weeklyBackup(); made.push(JSON.parse(gas.store.BACKUP_SETS).slice(-1)[0].files); }
   const sets = JSON.parse(gas.store.BACKUP_SETS);
   assert.equal(sets.length, 8);
+  assert.deepEqual(sets.map(s => s.files), made.slice(-8), 'the newest 8 are the ones kept (made within the same millisecond too)');
   const live = inside(gas, folderId).filter(f => !f.trashed);
   assert.equal(live.length, 8 * 3);
   const binned = Object.values(gas.drive.files).filter(f => f.trashed);
@@ -110,4 +112,12 @@ test('Setup → Backup shows when the last backup was made, and the app keeps it
   assert.match(X.fn(SRC, 'saveCache'), /lastBackup: state\.lastBackup/);
   assert.match(X.fn(SRC, 'loadCache'), /state\.lastBackup = d\.lastBackup/);
   assert.match(SRC, /id="bkLast"[^>]*>\$\{esc\(lastBackupText\(\)\)\}/);
+});
+
+test('the backup helpers do nothing on a copy that is not set up, even when run from the editor', () => {
+  const off = sheet({props: {BOUND_SHEET: 'some_other_sheet'}});
+  assert.throws(() => off.gs.makeBackupSet('weekly'), /setup_needed/);
+  assert.throws(() => off.gs.backupFolder(), /setup_needed/);
+  assert.deepEqual(Object.values(off.drive.folders).filter(f => /backups/.test(f.name)), []);
+  assert.equal(Object.values(off.drive.files).filter(f => /backup/.test(f.name)).length, 0);
 });

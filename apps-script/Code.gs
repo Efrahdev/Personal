@@ -1286,6 +1286,7 @@ function weeklyBackup() {
 // This sheet's backup folder, made when there is none (or it is in the bin). A test copy never uses a folder whose
 // name lacks TEST, so it can never prune the live sheet's backups.
 function backupFolder() {
+  if (!boundHere()) throw new Error('setup_needed'); // also when run straight from the editor on a copy that is not set up
   var p = PropertiesService.getScriptProperties(), id = p.getProperty('BACKUP_FOLDER_ID'), test = p.getProperty('SHEET_MODE') === 'test', f = null;
   if (id) { try { f = DriveApp.getFolderById(id); if (f.isTrashed() || (test && !/\btest\b/i.test(f.getName()))) f = null; } catch (e) { f = null; } }
   if (!f) {
@@ -1327,12 +1328,12 @@ function backupSets(p) { try { var s = JSON.parse(p.getProperty('BACKUP_SETS') |
 // Keeps the newest BACKUP_KEEP sets of each kind; bins the files of older ones, only while they sit in the backup folder.
 function pruneBackups(sets, folderId) {
   var keep = [], count = {};
-  sets.slice().sort(function (a, b) { return b.at - a.at; }).forEach(function (s) {
-    var k = s.kind === 'restore' ? 'restore' : 'weekly';
+  for (var i = sets.length - 1; i >= 0; i--) { // newest last: sets are added in the order they are made
+    var s = sets[i], k = s.kind === 'restore' ? 'restore' : 'weekly';
     count[k] = (count[k] || 0) + 1;
-    if (count[k] <= BACKUP_KEEP) { keep.unshift(s); return; }
+    if (count[k] <= BACKUP_KEEP) { keep.unshift(s); continue; }
     (s.files || []).forEach(function (id) { try { var f = DriveApp.getFileById(id); if (inFolder(f, folderId)) f.setTrashed(true); } catch (e) {} });
-  });
+  }
   return keep;
 }
 // For the app's Setup → Backup: when the last backup set was made, and its name.
