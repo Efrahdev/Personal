@@ -2812,7 +2812,7 @@ function saveCache() {
   try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
   outboxToIdb();
   memCheck();
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, last: Sync.last})); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last})); } catch (e) { storageFull(); }
 }
 function outboxToIdb() {
   if (!IDB.db) { SAVED.idb = false; return; }
@@ -2866,7 +2866,7 @@ window.addEventListener('storage', e => {
 });
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
-    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.rem = remNorm(d.rem); Sync.last = d.last || 0; } } catch (e) {}
+    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; } } catch (e) {}
   Sync.outbox = loadOutbox();
   stampOps();
 }
@@ -2939,6 +2939,7 @@ async function flush() {
 }
 function takeReply(j) {
   if (j.rev) Sync.rev = j.rev;
+  if (j.lastBackup !== undefined) state.lastBackup = j.lastBackup; // the newest backup set in Google Drive (Setup → Backup)
   if (j.same) return; // nothing changed on the sheet since our copy
   if (j.data) Sync.full = Date.now();
   fromServer(j.data);
@@ -5826,7 +5827,7 @@ function renderSetup(X) {
         <button class="bk-t" type="button" data-act="copy-json"><span class="bk-i"><svg class="ic"><use href="#i-notes"/></svg></span><b>Copy backup text</b><small>Paste it somewhere safe</small></button>
         <button class="bk-t" type="button" data-act="export-csv"><span class="bk-i"><svg class="ic"><use href="#i-entries"/></svg></span><b>Export entries</b><small>A CSV for spreadsheets</small></button>
         <button class="bk-t bad" type="button" data-act="import"><span class="bk-i"><svg class="ic"><use href="#i-sync"/></svg></span><b>Restore a backup</b><small>Replaces what is here</small></button>
-      </div></section>
+      </div><p class="hint" id="bkLast" style="margin:10px 2px 0">${esc(lastBackupText())}</p></section>
     <div id="saveSlot"></div>`);
   stpBuild(X);
   state.srOpenLast = '';
@@ -5889,7 +5890,7 @@ function stpSummary(k, X) {
   if (k === 'links') { const l = (Sync.entryLinks || []).length; return l ? n(l, 'link') + ' on' : 'No links'; }
   if (k === 'kill') return Sync.killCode ? 'Ready' : 'Not set up';
   if (k === 'app') return 'Not installed on this phone';
-  if (k === 'backup') return 'Export, copy or restore';
+  if (k === 'backup') return state.lastBackup && state.lastBackup.at ? 'Last copy in Drive ' + backupWhen(state.lastBackup.at) : 'Export, copy or restore';
   return '';
 }
 function stpBuild(X) {
@@ -7216,6 +7217,13 @@ async function saveBalances() {
 }
 
 /* ---------- backup ---------- */
+// The weekly backup in Google Drive (Code.gs weeklyBackup), as the sheet last reported it.
+function backupWhen(at) { return new Date(at).toLocaleString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}); }
+function lastBackupText() {
+  const b = state.lastBackup;
+  if (!b || !b.at) return 'No backup copy in Google Drive yet. To have one made every Sunday, run setupWeeklyBackup() once in the sheet\'s script editor.';
+  return 'Last backup copy in Google Drive: ' + backupWhen(b.at) + ' (' + (b.name || 'backup') + ').' + (b.errors && b.errors.length ? ' Not included: ' + b.errors.join(', ') + '.' : '') + (b.kind === 'weekly' ? ' A new one is made every Sunday; the last 8 are kept.' : '');
+}
 function backupObj() { return {app: 'budget-tracker', v: 2, exported: new Date().toISOString(), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix}; }
 async function offerFile(filename, text, mime) {
   {

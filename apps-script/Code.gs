@@ -80,7 +80,7 @@ function doPost(e) {
     var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], role = who.user.role, killErr = '';
     var rev = props.getProperty('REV') || '';
     if (!ops.length && req.since && rev && req.since === rev && !req.vault && !(Array.isArray(req.noteIds) && req.noteIds.length) && !who.session)
-      return out({ok: true, same: true, rev: rev, me: who.user, at: Date.now()});
+      return out({ok: true, same: true, rev: rev, me: who.user, at: Date.now(), lastBackup: role === 'Entry' ? undefined : lastBackup(props)});
     for (var i = 0; i < ops.length; i++) {
       var op = ops[i] || {};
       if (role === 'Entry') {
@@ -109,6 +109,7 @@ function doPost(e) {
     if (role === 'Owner') { reply.users = listUsers(ss); reply.entryLinks = listEntryLinks(props); reply.killCode = !!props.getProperty('KILL_CODE'); if (killErr) reply.killErr = killErr; }
     if (req.vault && who.user.role === 'Owner') reply.vault = readVault(ss);
     if (!lite && role !== 'Entry') { try { reply.rem = readRem(ss); } catch (x) {} }
+    if (role !== 'Entry') reply.lastBackup = lastBackup(props); // Setup → Backup shows it
     if (req.pushKey && role !== 'Entry') { try { reply.vapid = vapidKeys(props).pub; } catch (x) { reply.vapidErr = String(x && x.message || x); } }
     // Notes can never stop the budget from syncing: if anything in them fails, the budget still goes through and the app is told.
     try {
@@ -1190,3 +1191,87 @@ function keepThisSheet() {
   p.setProperty('BOUND_SHEET', sheetId);
   Logger.log('done: this script now serves this sheet. Notes folder ' + p.getProperty('NOTES_FOLDER_ID') + ', app ' + p.getProperty('APP_URL') + '.');
 }
+
+/* ---------- weekly backup (Phase 1, Dec 2026) ----------
+   Every Sunday at about 03:00 (the sheet's time zone) weeklyBackup() puts one backup set in this sheet's own backup
+   folder: a copy of this spreadsheet, a copy of the contacts spreadsheet (only when Contacts are on) and one zip of the
+   notes folder. A restore makes a set first too (replaceAll). The folder is kept by ID (BACKUP_FOLDER_ID, made by
+   setupWeeklyBackup or by the first backup), never looked up by name; a test copy's folder is named "(TEST COPY)".
+   The last BACKUP_KEEP sets of each kind (weekly, before restore) are kept. Older ones go to the Drive bin, and only
+   files that this script made (their IDs are listed in BACKUP_SETS) and that still sit in the backup folder.
+   A copied spreadsheet brings this script along, but the copy is not bound (boundHere), so a backup copy does nothing. */
+var BACKUP_KEEP = 8, BACKUP_FOLDER = 'Budget Tracker backups';
+
+// Run this ONCE from the editor (choose setupWeeklyBackup, then Run, and allow access). It makes the backup folder
+// and the Sunday 03:00 backup. Safe to run again: it never makes a second timed backup.
+function setupWeeklyBackup() {
+  if (!boundHere()) return notBoundLog('setupWeeklyBackup');
+  var folder = backupFolder();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'weeklyBackup') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('weeklyBackup').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).inTimezone(tz()).create();
+  Logger.log('Weekly backup set for Sundays at about 03:00 (' + tz() + '), into "' + folder.getName() + '": ' + folder.getUrl() +
+    '. The last ' + BACKUP_KEEP + ' are kept. Run weeklyBackup() now for a first one.');
+}
+// The timed backup (also fine to run by hand).
+function weeklyBackup() {
+  if (!boundHere()) return notBoundLog('weeklyBackup');
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) { Logger.log('weeklyBackup: the sheet was busy; not done this time.'); return; }
+  try {
+    var set = makeBackupSet('weekly');
+    Logger.log('Backup made: ' + set.name + ' (' + set.files.length + ' file(s))' + (set.errors.length ? '. Not included: ' + set.errors.join('; ') : '.'));
+  } finally { lock.releaseLock(); }
+}
+// This sheet's backup folder, made when there is none (or it is in the bin). A test copy never uses a folder whose
+// name lacks TEST, so it can never prune the live sheet's backups.
+function backupFolder() {
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('BACKUP_FOLDER_ID'), test = p.getProperty('SHEET_MODE') === 'test', f = null;
+  if (id) { try { f = DriveApp.getFolderById(id); if (f.isTrashed() || (test && !/\btest\b/i.test(f.getName()))) f = null; } catch (e) { f = null; } }
+  if (!f) {
+    f = DriveApp.createFolder(BACKUP_FOLDER + (test ? ' (TEST COPY)' : ''));
+    p.setProperty('BACKUP_FOLDER_ID', f.getId());
+    p.deleteProperty('BACKUP_SETS'); // the sets listed before were in another folder: never pruned from here
+  }
+  return f;
+}
+// One backup set. Throws when this spreadsheet could not be copied (a restore then stops before changing anything);
+// the contacts copy and the notes zip are tried on their own, and what failed is noted.
+function makeBackupSet(kind) {
+  var p = PropertiesService.getScriptProperties(), ss = SpreadsheetApp.getActiveSpreadsheet(), folder = backupFolder();
+  var stamp = Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd HH:mm'), test = p.getProperty('SHEET_MODE') === 'test' ? ' (TEST COPY)' : '';
+  var label = (kind === 'restore' ? 'before restore ' : 'weekly ') + stamp;
+  var set = {at: Date.now(), kind: kind, name: 'Budget Tracker backup, ' + label + test, files: [], errors: []};
+  var data = DriveApp.getFileById(ss.getId()).makeCopy(ss.getName() + ' · backup ' + label, folder);
+  set.files.push(data.getId()); set.data = data.getName();
+  var cid = contactsId();
+  if (cid) {
+    try { var ct = DriveApp.getFileById(cid).makeCopy('Budget Tracker contacts' + test + ' · backup ' + label, folder); set.files.push(ct.getId()); }
+    catch (e) { set.errors.push('contacts (' + (e && e.message || e) + ')'); }
+  }
+  try {
+    var blobs = [], names = {}, it = notesFolder().getFiles();
+    while (it.hasNext()) {
+      var nf = it.next(); if (nf.isTrashed()) continue;
+      var n = nf.getName(), base = n, k = 2; while (names[n]) n = base.replace(/(\.[^.]*)?$/, ' (' + (k++) + ')$1'); names[n] = 1;
+      blobs.push(nf.getBlob().setName(n));
+    }
+    if (blobs.length) { var zip = folder.createFile(Utilities.zip(blobs, 'Budget Tracker notes' + test + ' · backup ' + label + '.zip')); set.files.push(zip.getId()); }
+  } catch (e) { set.errors.push('notes (' + (e && e.message || e) + ')'); }
+  var sets = backupSets(p); sets.push({at: set.at, kind: kind, name: set.name, files: set.files});
+  p.setProperty('BACKUP_SETS', JSON.stringify(pruneBackups(sets, folder.getId())));
+  p.setProperty('LAST_BACKUP', JSON.stringify({at: set.at, kind: kind, name: set.name, data: set.data, errors: set.errors}));
+  return set;
+}
+function backupSets(p) { try { var s = JSON.parse(p.getProperty('BACKUP_SETS') || '[]'); return Array.isArray(s) ? s : []; } catch (e) { return []; } }
+// Keeps the newest BACKUP_KEEP sets of each kind; bins the files of older ones, only while they sit in the backup folder.
+function pruneBackups(sets, folderId) {
+  var keep = [], count = {};
+  sets.slice().sort(function (a, b) { return b.at - a.at; }).forEach(function (s) {
+    var k = s.kind === 'restore' ? 'restore' : 'weekly';
+    count[k] = (count[k] || 0) + 1;
+    if (count[k] <= BACKUP_KEEP) { keep.unshift(s); return; }
+    (s.files || []).forEach(function (id) { try { var f = DriveApp.getFileById(id); if (inFolder(f, folderId)) f.setTrashed(true); } catch (e) {} });
+  });
+  return keep;
+}
+// For the app's Setup → Backup: when the last backup set was made, and its name.
+function lastBackup(props) { try { return JSON.parse(props.getProperty('LAST_BACKUP') || 'null'); } catch (e) { return null; } }

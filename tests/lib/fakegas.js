@@ -66,15 +66,20 @@ function makeDrive() {
   const iter = list => { let i = 0; return {hasNext: () => i < list.length, next: () => list[i++]}; };
   const folderObj = f => ({
     getId: () => f.id, getName: () => f.name, isTrashed: () => f.trashed, getUrl: () => 'https://drive.example/folder/' + f.id,
-    createFile: (name, content, mime) => fileObj(addFile(name, content, mime, f.id))
+    // createFile(name, content, mime) or createFile(blob)
+    createFile: (name, content, mime) => fileObj(typeof name === 'object' ? addFile(name.getName(), name.getDataAsString(), name.getContentType(), f.id) : addFile(name, content, mime, f.id)),
+    getFiles: () => iter(Object.values(files).filter(x => x.parents.has(f.id)).map(fileObj))
   });
+  const blobOf = (name, content, mime) => { const b = {name, content: String(content), mime,
+    getName: () => b.name, setName: n => { b.name = n; return b; }, getDataAsString: () => b.content, getContentType: () => b.mime}; return b; };
   const fileObj = f => ({
     getId: () => f.id, getName: () => f.name, isTrashed: () => f.trashed,
     setName: n => { writes.push({op: 'setName', id: f.id}); f.name = n; },
     setContent: c => { writes.push({op: 'setContent', id: f.id}); f.content = String(c); },
     setTrashed: t => { writes.push({op: 'setTrashed', id: f.id}); f.trashed = !!t; },
     moveTo: () => { writes.push({op: 'moveTo', id: f.id}); throw new Error('moveTo is not allowed in tests'); },
-    getBlob: () => ({getDataAsString: () => f.content}),
+    getBlob: () => blobOf(f.name, f.content, f.mime),
+    getMimeType: () => f.mime,
     getParents: () => iter([...f.parents].map(id => folderObj(folders[id]))),
     makeCopy: (a, b) => { // makeCopy(), (destination), (name) or (name, destination)
       if (f.failCopy) throw new Error('no access');
@@ -82,7 +87,7 @@ function makeDrive() {
       return fileObj(addFile(name, f.content, f.mime, dest ? dest.getId() : null));
     }
   });
-  function addFile(name, content, mime, parent) { const id = newId('file_'); files[id] = {id, name, content: String(content), mime, trashed: false, parents: new Set(parent ? [parent] : [])}; return files[id]; }
+  function addFile(name, content, mime, parent, fixedId) { const id = fixedId || newId('file_'); files[id] = {id, name, content: String(content), mime, trashed: false, parents: new Set(parent ? [parent] : [])}; return files[id]; }
   function addFolder(name) { const id = newId('folder_'); folders[id] = {id, name, trashed: false}; return folders[id]; }
   const DriveApp = {
     getFolderById: id => { if (!folders[id]) throw new Error('No folder ' + id); return folderObj(folders[id]); },
@@ -90,7 +95,7 @@ function makeDrive() {
     createFolder: name => folderObj(addFolder(name)),
     getFileById: id => { if (!files[id]) throw new Error('No file ' + id); return fileObj(files[id]); }
   };
-  return {DriveApp, files, folders, writes, addFile, addFolder};
+  return {DriveApp, files, folders, writes, addFile, addFolder, blobOf};
 }
 
 /* ---------- the rest ---------- */
@@ -109,6 +114,9 @@ function makeGas(opt = {}) {
   const ss = new Spreadsheet(opt.sheetId || 'sheet_test_copy', opt.tabs || {}, opt.sheetName || 'Budget Tracker data (TEST COPY)');
   const books = {}; Object.keys(opt.books || {}).forEach(id => { books[id] = new Spreadsheet(id, opt.books[id]); });
   const drive = makeDrive();
+  // Each spreadsheet is also a Drive file (same ID), so it can be copied (backups); its parent is nobody's folder here.
+  drive.addFile(ss.getName(), '', 'sheet', null, ss.getId());
+  Object.keys(books).forEach(id => drive.addFile(id, '', 'sheet', null, id));
   const store = Object.assign({}, opt.props || {}, opt.setup ? opt.setup(drive, ss) || {} : {});
   const mail = [], fetches = [], logs = [], triggers = [], opened = [];
   const props = {
@@ -135,6 +143,7 @@ function makeGas(opt = {}) {
       base64Encode: v => toBuf(v).toString('base64'),
       base64EncodeWebSafe: v => toBuf(v).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       newBlob: s => ({getBytes: () => signed(Buffer.from(String(s), 'utf8'))}),
+      zip: (blobs, name) => drive.blobOf(name, JSON.stringify(blobs.map(b => ({name: b.getName(), data: b.getDataAsString()}))), 'application/zip'),
       sleep: () => {}
     },
     ContentService: {
