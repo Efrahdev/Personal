@@ -2736,7 +2736,7 @@ const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
    localStorage fails without a word. That once lost the owner's sign-in on every restart: it lived only in memory.
    So the sign-in and the notes live in IndexedDB (far larger), and the app asks Chrome to keep its storage for good.
    The sign-in is written to both; each copy carries a time (t) and the newer one wins at start. */
-const IDB = {db: null, conn: null, notesOk: false};
+const IDB = {db: null, conn: null, notesOk: false, outbox: null, vault: null};
 function idbOpen() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(NB.appDb, 1);
@@ -2777,12 +2777,15 @@ function readLsJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'nul
 async function bootStore() {
   const lsConn = readLsJson(LS_CONN), lsNotes = readLsJson(LS_NOTES);
   IDB.conn = lsConn;
+  let opening = null;
   try {
     if (!window.indexedDB) throw new Error('no IndexedDB');
     // Never wait long: a slow database opens the app on localStorage alone (notes then stay there this time).
-    const d = await Promise.race([idbOpen(), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]);
+    opening = idbOpen();
+    const d = await Promise.race([opening, new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]);
     IDB.db = d;
     const c = await idbGet('conn'), raw = await idbGet('notes');
+    IDB.outbox = (await idbGet('outbox')) || null; IDB.vault = (await idbGet('vault')) || null;
     if (c && (!lsConn || (c.t || 0) > (lsConn.t || 0))) IDB.conn = c;
     else if (lsConn && (!c || (lsConn.t || 0) > (c.t || 0))) await idbPut('conn', Object.assign({t: Date.now()}, lsConn));
     let saved = null; try { saved = raw ? JSON.parse(raw) : null; } catch (e) {}
@@ -2792,21 +2795,70 @@ async function bootStore() {
   } catch (e) {
     IDB.notesOk = false;
     if (!N.loaded) setNotes(lsNotes);
+    // A slow database that opens later still gives up any changes that only it holds.
+    if (opening && !IDB.db) opening.then(d => { IDB.db = d; return idbGet('outbox'); }).then(lateOutbox).catch(() => {});
   }
   keepStorage();
 }
-// The outbox (changes not yet in the sheet) is written first: the big cache can always be fetched again, the outbox
-// can't. A full store used to fail on the cache first and then lose the outbox too.
+/* The outbox (changes not yet in the sheet) is kept twice: in IndexedDB, and in localStorage as a backup. It is written
+   before the big cache: the cache can always be fetched again, the outbox can't. Each IndexedDB copy also records a
+   fingerprint of the localStorage copy as it stood then (ls), so at start the newer of the two is known (loadOutbox).
+   When neither copy can be written, a banner stays up until the changes reach the sheet (memOnly). */
+const SAVED = {ls: true, idb: true, vault: true, seq: 0, vseq: 0, lsSig: '', bootSig: '', shown: 0};
+function outSig(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return str.length + ':' + (h >>> 0).toString(36); }
 function saveCache() {
   stampOps();
-  try { localStorage.setItem(LS_OUT, JSON.stringify(Sync.outbox)); } catch (e) { storageFull(); }
+  const out = JSON.stringify(Sync.outbox);
+  try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
+  outboxToIdb();
+  memCheck();
   try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, last: Sync.last})); } catch (e) { storageFull(); }
+}
+function outboxToIdb() {
+  if (!IDB.db) { SAVED.idb = false; return; }
+  const seq = ++SAVED.seq, rec = {v: 1, t: Date.now(), ls: SAVED.lsSig, list: Sync.outbox}; // put() copies it at once
+  idbPut('outbox', rec).then(() => { if (seq === SAVED.seq) { SAVED.idb = true; memCheck(); } },
+    e => { console.error('outbox (IndexedDB)', e); if (seq === SAVED.seq) { SAVED.idb = false; memCheck(); } });
+}
+// At start: if localStorage still holds the copy the IndexedDB copy saw, the IndexedDB copy is the newer one; otherwise
+// localStorage was written after it. The newer copy holds every change not yet sent, in order (joined by change id u,
+// no change twice). A change only in the older copy had already left the outbox (sent, or dropped with its note), so
+// it is not sent again: a second send could undo later work (an older entry over a newer edit, or a restore).
+function loadOutbox() {
+  let raw = null, ls = null;
+  try { raw = localStorage.getItem(LS_OUT); const l = JSON.parse(raw || 'null'); ls = Array.isArray(l) ? l : null; } catch (e) { console.error('outbox (localStorage)', e); }
+  SAVED.lsSig = SAVED.bootSig = raw == null ? '' : outSig(raw);
+  const rec = IDB.outbox, idb = rec && Array.isArray(rec.list) ? rec.list : null;
+  const list = idb && (!ls || rec.ls === SAVED.lsSig) ? idb : ls || [];
+  const seen = new Set();
+  return list.filter(o => o && (!o.u || (!seen.has(o.u) && seen.add(o.u))));
+}
+// The database opened only after start: take in changes that only it held (it was the newer copy at start).
+function lateOutbox(rec) {
+  if (!rec || !Array.isArray(rec.list) || rec.ls !== SAVED.bootSig || !signedIn()) return;
+  const fresh = rec.list.filter(o => o && o.u && !Sync.seen.has(o.u)); if (!fresh.length) return;
+  fresh.forEach(o => { Sync.seen.add(o.u); try { applyLocal(o); } catch (x) {} Sync.outbox.push(o); });
+  saveCache(); render(); flush();
+}
+// How many changes are only in this phone's memory: the outbox when neither copy could be written, and the Vault's
+// waiting changes when its copy could not be written.
+function memOnly() {
+  let n = Sync.outbox.length && !SAVED.ls && !SAVED.idb ? Sync.outbox.length : 0;
+  try { if (!SAVED.vault && V.pending && V.pending.length) n += V.pending.length; } catch (e) {}
+  return n;
+}
+function memCheck() { const n = memOnly(); if (n !== SAVED.shown) { SAVED.shown = n; try { renderBanner(); } catch (e) {} } }
+// Sign-out and the kill switch: the saved outbox and Vault copies go from both stores.
+function dropSavedCopies() {
+  IDB.outbox = null; IDB.vault = null; Object.assign(SAVED, {ls: true, idb: true, vault: true, lsSig: ''});
+  if (IDB.db) { idbDel('outbox').catch(e => console.error('outbox (IndexedDB)', e)); idbDel('vault').catch(e => console.error('Vault copy', e)); }
 }
 // Every unsent change carries its own id (u), so a second window of the app on this phone can tell which changes it
 // has not seen yet and take them in, instead of overwriting them with its own list.
 function stampOps() { Sync.outbox.forEach(o => { if (o && !o.u) o.u = newId(); if (o) Sync.seen.add(o.u); }); }
 window.addEventListener('storage', e => {
   if (e.key !== LS_OUT || !e.newValue || !signedIn()) return;
+  SAVED.lsSig = outSig(e.newValue); // localStorage now holds the other window's copy
   let list; try { list = JSON.parse(e.newValue) || []; } catch (x) { return; }
   const fresh = list.filter(o => o && o.u && !Sync.seen.has(o.u)); if (!fresh.length) return;
   fresh.forEach(o => { Sync.seen.add(o.u); try { applyLocal(o); } catch (x) {} Sync.outbox.push(o); });
@@ -2815,7 +2867,7 @@ window.addEventListener('storage', e => {
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
     if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.rem = remNorm(d.rem); Sync.last = d.last || 0; } } catch (e) {}
-  try { Sync.outbox = JSON.parse(localStorage.getItem(LS_OUT) || '[]') || []; } catch (e) { Sync.outbox = []; }
+  Sync.outbox = loadOutbox();
   stampOps();
 }
 const INV_PFX = 'inv:';
@@ -2906,7 +2958,7 @@ function forgetSignIn(reason) {
   const wasEntry = isEntry();
   Sync.session = ''; Sync.key = ''; Sync.me = null; Sync.users = null; Sync.err = ''; Sync.rev = ''; Sync.full = 0;
   lockVault('', true); V.loaded = false; V.meta = null; V.enc = {}; V.pending = [];
-  try { localStorage.removeItem(LS_VAULT); } catch (e) {}
+  vDropCache();
   state.connErr = reason === 'not_allowed' ? 'This Google account is no longer on the family list.' : reason === 'bad_key' ? 'That set-up link has been switched off. Sign in with Google.' : wasEntry ? 'This entry link has been switched off. Ask the owner for a new one.' : '';
   if (wasEntry) { keepUnsent(Sync.outbox); Sync.outbox = []; } // never sent under someone else's sign-in without asking
   // Hide the saved copy of the family's data until someone signs in again.
@@ -3093,6 +3145,8 @@ function renderBanner() {
   const old = !Sync.last || Date.now() - Sync.last > 5 * 60000;
   if (state.connErr && signedIn()) h = `<div class="banner warn">${esc(state.connErr)}</div>`;
   else if (signedIn() && state.stale && state.config && (old || n)) h = `<div class="banner warn bstale"><span><b>Can't reach Google Sheets.</b> ${Sync.last ? `You're seeing the copy saved on this phone, last updated ${agoText(Sync.last)}. Figures may be out of date.` : 'Figures may be out of date.'}${waiting}</span><button class="btn sm" type="button" data-act="sync-now">Try again</button></div>`;
+  const mem = memOnly();
+  if (mem) h += `<div class="banner warn bmem"><b>${mem} change${mem === 1 ? ' is' : 's are'} only in this phone's memory;</b> keep the app open until it syncs. This phone couldn't save ${mem === 1 ? 'it' : 'them'} (its storage may be full).</div>`;
   const un = readUnsent();
   if (un.length) h += `<div class="banner warn bunsent"><span><b>${un.length} entr${un.length === 1 ? 'y was' : 'ies were'} not saved.</b> The entry link was switched off before ${un.length === 1 ? 'it' : 'they'} reached Google Sheets. ${signedIn() && state.config ? 'Save them now, or copy them.' : 'Copy them now, or open a new link on this phone to save them.'}</span>
     <span class="bact">${signedIn() && state.config ? '<button class="btn sm primary" type="button" data-act="unsent-save">Save them</button>' : ''}<button class="btn sm" type="button" data-act="unsent-copy">Copy</button><button class="btn sm" type="button" data-act="unsent-drop">Discard</button></span></div>`;
@@ -7439,12 +7493,42 @@ let openKeyP = null;
 const vOpenKey = () => openKeyP || (openKeyP = crypto.subtle.digest('SHA-256', te.encode('budget-tracker/open-vault/v1')).then(raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])));
 const isOpenMode = () => !!(V.meta && V.meta.mode === 'open');
 function vApplyLocal(op) { if (!op || op.id === '_meta') return; if (op.t === 'vput') V.enc[op.id] = op.data; else if (op.t === 'vdel') delete V.enc[op.id]; }
+/* The Vault's copy on this phone lives in IndexedDB (key vault). The localStorage copy from before is read once and
+   removed only after the IndexedDB copy reads back. When IndexedDB fails, localStorage holds it; when both fail, the
+   error shows (a banner while changes are waiting, see memOnly) instead of being hidden. */
 function vSaveCache() {
-  try { if (isOpenMode() && signedIn()) localStorage.setItem(LS_VAULT, JSON.stringify({enc: V.enc, meta: V.meta, pending: V.pending || []})); else localStorage.removeItem(LS_VAULT); } catch (e) {}
+  if (!(isOpenMode() && signedIn())) { vDropCache(); return; }
+  const c = {t: Date.now(), enc: V.enc, meta: V.meta, pending: V.pending || []};
+  IDB.vault = c;
+  if (!IDB.db) { vSaveLs(c); return; }
+  let lsLeft = false; try { lsLeft = localStorage.getItem(LS_VAULT) !== null; } catch (e) {}
+  const seq = ++SAVED.vseq;
+  idbPut('vault', c).then(() => lsLeft ? idbGet('vault') : c).then(back => {
+    if (!back || back.t !== c.t) throw new Error('the Vault copy did not read back');
+    if (seq !== SAVED.vseq) return;
+    SAVED.vault = true;
+    if (lsLeft) localStorage.removeItem(LS_VAULT);
+    memCheck();
+  }).catch(e => { console.error('Vault copy (IndexedDB)', e); if (seq === SAVED.vseq) vSaveLs(c); });
+}
+function vSaveLs(c) {
+  try { localStorage.setItem(LS_VAULT, JSON.stringify(c)); SAVED.vault = true; }
+  catch (e) { console.error('Vault copy (localStorage)', e); SAVED.vault = false; storageFull(); }
+  memCheck();
+}
+function vDropCache() {
+  IDB.vault = null; SAVED.vault = true; SAVED.vseq++;
+  if (IDB.db) idbDel('vault').catch(e => console.error('Vault copy (IndexedDB)', e));
+  try { localStorage.removeItem(LS_VAULT); } catch (e) { console.error('Vault copy (localStorage)', e); }
+  memCheck();
 }
 function vLoadCache() {
-  try { const c = JSON.parse(localStorage.getItem(LS_VAULT) || 'null'); if (!c || !c.meta || c.meta.mode !== 'open') return false;
-    V.enc = c.enc || {}; V.meta = c.meta; V.pending = Array.isArray(c.pending) ? c.pending : []; return true; } catch (e) { return false; }
+  let c = IDB.vault || null, fromLs = false;
+  try { const l = JSON.parse(localStorage.getItem(LS_VAULT) || 'null'); if (l && (!c || (l.t || 0) > (c.t || 0))) { c = l; fromLs = true; } } catch (e) { console.error('Vault copy (localStorage)', e); }
+  if (!c || !c.meta || c.meta.mode !== 'open') return false;
+  V.enc = c.enc || {}; V.meta = c.meta; V.pending = Array.isArray(c.pending) ? c.pending : [];
+  if (fromLs && IDB.db) setTimeout(vSaveCache, 0); // move it into IndexedDB
+  return true;
 }
 let vFlushing = false, vRetry = null;
 async function vQueue(ops) {
@@ -8175,6 +8259,7 @@ document.addEventListener('click', ev => {
     if (Sync.session) call([{t: 'signout'}]).catch(() => {});
     try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) {}
     try { localStorage.removeItem(LS_CACHE); localStorage.removeItem(LS_OUT); localStorage.removeItem(LS_VAULT); } catch (e) {}
+    dropSavedCopies();
     V.pending = [];
     lockVault('', true); V.loaded = false; V.meta = null; V.enc = {};
     Sync.key = ''; Sync.session = ''; Sync.me = null; Sync.users = null; Sync.outbox = []; Sync.last = 0; Sync.rev = ''; Sync.full = 0;
@@ -8550,6 +8635,7 @@ function wipeForKill() {
   Sync.outbox = []; Sync.users = null; Sync.entryLinks = null;
   closeMore(); try { closeEntry(); } catch (e) {}
   try { [LS_CACHE, LS_OUT, LS_VAULT, LS_NOTES].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  dropSavedCopies();
   clearTimeout(N.saveT); N.dirty = false; N.written = ''; idbDel('notes').catch(() => {});
 }
 function killFormHtml(mode) {
@@ -9035,7 +9121,7 @@ function start() {
   Sync.url = apiUrl(); Sync.key = c.key || ''; Sync.session = c.session || ''; Sync.me = c.me || null;
   if (en) useEntryLink(en[1], true);
   if (signedIn()) { state.mode = 'cloud'; loadCache(); }
-  if (lg && !Sync.session) { try { Sync.outbox = JSON.parse(localStorage.getItem(LS_OUT) || '[]') || []; } catch (e) {} useLoginLink(lg[1]); }
+  if (lg && !Sync.session) { Sync.outbox = loadOutbox(); useLoginLink(lg[1]); }
   else render();
   if (signedIn()) flush();
   setTimeout(rdDrain, 0); // notes saved in a Reader opened on its own
