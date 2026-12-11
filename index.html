@@ -3612,7 +3612,7 @@ function renderWealth(X) {
       <div class="wx-k solo" style="--kc:#f59e0b"${whyAttr('w-left')}><div class="wx-row">${wxIc('i-cal', '#f59e0b')}<span class="wx-m"><b>Still to spend this month</b><small>${esc(cycleLabel(bl.key))} budget left · taken off net worth</small></span><span class="wx-v"><b class="num">${rs(-bl.left)}</b></span><i class="wx-chev" aria-hidden="true"><svg class="ic"><use href="#i-right"/></svg></i></div></div></div></section>`;
   }
   const Wc = Math.max(300, Math.round(($('#v-wealth').clientWidth || 700) - 40));
-  const chart = series.length >= 2 ? `<div class="chart">${chartLine(series.map(p => ({l: fmtDM(p.date), v: p.nw})), '', Math.min(Wc, 1100), 'Net worth over time')}</div>`
+  const chart = series.length >= 2 ? `<div class="chart">${chartLine(series.map(p => ({l: fmtDM(p.date), v: p.nw})), '', Math.min(Wc, 1100), 'Net worth on the days you recorded balances')}</div>`
     : `<div class="empty">Record balances at the end of each cycle and your net worth line will appear here.</div>`;
   const snaps = X.snaps.slice().reverse();
   const daysAgo = snaps[0] ? Math.round((Date.now() - parseYmd(snaps[0].date).getTime()) / 864e5) : null;
@@ -3624,7 +3624,7 @@ function renderWealth(X) {
       <button class="wx-del" type="button" data-act="del-snap" data-date="${esc(s.date)}" aria-label="Delete the ${esc(fmtDay(dt))} snapshot"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></li>`; }).join('');
   paint($('#v-wealth'), `<div class="wx">${hero}${tabs}${allocHtml}
     <div class="wx-cols">${sections}</div>
-    <section class="wx-card wx-trend"><div class="wx-h in"><h2>Net worth over time</h2><span>From recorded balances</span></div>${chart}</section>
+    <section class="wx-card wx-trend"><div class="wx-h in"><h2>Net worth on the days you recorded balances</h2><span>Today's headline also takes off this month's budget still to spend.</span></div>${chart}</section>
     ${record}
     <section class="wx-card"><div class="wx-h in"><h2>Balance history</h2><span>One per cycle end is enough</span></div>${hist ? `<ol class="wx-tl">${hist}</ol>` : '<div class="empty">None yet.</div>'}</section>
   </div>`);
@@ -5771,7 +5771,7 @@ function renderTrend(X) {
       <div class="chart">${M.svg}</div>${legend2}</section>
     <section class="card"><div class="sec-h"><h2>Savings building up</h2><span class="hint">Income − spent, added month after month (this month also takes off the budget still to spend)</span></div>
       <div class="chart">${chartLine(cumPts, sel, W, 'Savings added up over time')}</div></section>
-    ${nwPts.length >= 2 ? `<section class="card"><div class="sec-h"><h2>Net worth</h2><span class="hint">From the balances you record</span></div><div class="chart">${chartLine(nwPts, '', W, 'Net worth over time')}</div></section>` : ''}
+    ${nwPts.length >= 2 ? `<section class="card"><div class="sec-h"><h2>Net worth on the days you recorded balances</h2><span class="hint">Today's headline also takes off this month's budget still to spend.</span></div><div class="chart">${chartLine(nwPts, '', W, 'Net worth on the days you recorded balances')}</div></section>` : ''}
     <section class="card"><div class="sec-h"><h2>Categories, month by month</h2><span class="hint">Tap a cell</span></div>${heat}</section>`);
   const hw = $('#v-trend .heatwrap'); if (hw) hw.scrollLeft = hw.scrollWidth; // latest months first in view
 }
