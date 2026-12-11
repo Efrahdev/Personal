@@ -24,7 +24,7 @@ function nbNames(path) {
 }
 const NB = nbNames(self.location.pathname); // live names only for /budget/sw.js
 // Bump the number on every release.
-const CACHE = NB.appCache + 112;
+const CACHE = NB.appCache + 113;
 // The Reader's pinned third-party files (pdf.js, marked) live in their own cache. Their paths carry the version, so
 // they never change: fetched once, on first use, and kept across budget app updates (which replace CACHE).
 const VENDOR = NB.vendorCache;
