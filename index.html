@@ -6184,9 +6184,9 @@ function cuPlanText(p, sel) {
 function cuSel() { return {key: CU.key, mode: CU.mode, amt: $('#cuAmt').value, date: $('#cuDate').value, cancel: $('#cuCancel').value, note: $('#cuNote').value}; }
 const cuCard = () => cardList().find(k => k.id === CU.id);
 function cuOpt(B) { return B.list.find(o => o.key === CU.key) || B.list[0]; }
-function openCardUpd(id, tab) {
+function openCardUpd(id, tab, key) {
   const card = cardList().find(k => k.id === id); if (!card) { toast('That card is not in your list', 'bad'); return; }
-  CU.id = id; CU.tab = tab || 'bill'; CU.mode = 'set'; CU.key = 'owed'; CU.date = todayStr(); CU.cancel = '';
+  CU.id = id; CU.tab = tab || 'bill'; CU.mode = 'set'; CU.key = key || 'owed'; CU.date = todayStr(); CU.cancel = '';
   $('#cuDate').value = CU.date; $('#cuAmt').value = ''; $('#cuNote').value = ''; $('#cuErr').hidden = true; $('#cuRm').hidden = true; $('#cuForm').scrollTop = 0;
   cuConfFill(card); cuFill(true); $('#cuScrim').hidden = false;
   if (CU.tab === 'bill') setTimeout(() => { const b = $('#cuAmt'); if (b && b.select) b.select(); }, 60);
@@ -6312,7 +6312,7 @@ $('#cuBill').addEventListener('change', ev => { CU.key = ev.target.value; if (CU
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act^="cu-"], [data-act="card-upd"], [data-act="close-cu"]'); if (!b) return;
   const a = b.dataset.act;
-  if (a === 'card-upd') { closeWhy(); openCardUpd(b.dataset.id, b.dataset.tab); return; }
+  if (a === 'card-upd') { closeWhy(); openCardUpd(b.dataset.id, b.dataset.tab, b.dataset.key); return; }
   if (a === 'close-cu') { $('#cuScrim').hidden = true; return; }
   if (a === 'cu-tab') { CU.tab = b.dataset.v; $('#cuErr').hidden = true; cuFill(false); return; }
   if (a === 'cu-mode') { const was = CU.mode; CU.mode = b.dataset.v; if (was !== CU.mode) $('#cuAmt').value = ''; cuFill(CU.mode === 'set'); return; }
@@ -6367,6 +6367,30 @@ $('#cuForm').addEventListener('submit', async ev => {
   } catch (e) { return fail(e.message || writeErr(e)); }
 });
 
+// Typed bill figures (CardFix) that no bill uses: after the baseline (or any, with none) but outside the card's bills,
+// or on a day that is not this card's Stmt Date (the Stmt Date was changed). Inside the baseline they are not listed.
+function cardFixUnused(L) {
+  const fix = (state.cardfix[L.card.id] && state.cardfix[L.card.id].fix) || {}, used = new Set(L.stmts.filter(s => s.own).map(s => s.sd));
+  return Object.keys(fix).filter(k => typeof fix[k] === 'number' && !used.has(k) && !(L.base && k <= L.base.date)).sort();
+}
+// A typed bill figure as a card adjustment (P2.7, "Turn into an adjustment"): the difference from the worked-out bill,
+// dated on that bill's Stmt Date, so it lands on the same bill and owed stays the same once the figure is cleared.
+function fixAdjTxn(L, s, catId, now) {
+  const d = r2(s.billed - s.calc); if (Math.abs(d) < 0.005) return null;
+  return {id: newId(), date: s.sd, amount: Math.abs(d), cat: catId, acct: '', card: L.card.id, member: '', tag: ADJ_TAG, at: now || Date.now(), refund: d < 0,
+    note: 'Set bill of ' + fmtDM(s.sd) + ' to ' + rs(s.billed) + ', was ' + rs(s.calc) + ' · from your typed figure'};
+}
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act="fx-adj"]'); if (!b) return;
+  const card = cardList().find(k => k.id === b.dataset.card); if (!card) return;
+  if (!arm(b, 'fxa' + card.id + b.dataset.sd, 'Tap again to turn it into an adjustment')) return;
+  try { const X0 = ctx(), L = cardLedger(card, X0), s = L.stmts.find(x => x.sd === b.dataset.sd && x.own); if (!s) return;
+    const cat = await ensureCardAdjCat(), t = fixAdjTxn(L, s, cat.id);
+    if (t) await API.putTxn(t); await API.putFix(card.id, s.sd, null); impactToast('Your figure is now a card adjustment', null, t, X0); }
+  catch (e) { toast(e.message || writeErr(e), 'bad'); }
+});
+
 /* ---------- Card check (on Card bills) ----------
    Finds every entry that is not reaching the card or bank it should, says why, and offers a one-tap fix. */
 function cardCheck(X) {
@@ -6398,6 +6422,9 @@ function cardCheck(X) {
     if (!(a.cls === 'Card' || twin || /credit\s*card|\bcc\b/i.test(a.name))) return;
     const ts = X.txns.filter(t => t.acct === a.id || t._acct === a.id);
     out.push({k: 'oldacct', a, twin, ts, title: '“' + a.name + '” in Setup → Accounts is a second copy of a card', why: 'A card lives in one place: the card itself, from the Vault. This copy is counted again in Wealth' + (ts.length ? ', and its ' + es(ts.length) + ' never reach a card bill' : '') + '. Fold it into the card: its spends move onto the card and the copy goes.'}); });
+  // 9. A typed bill figure that no bill uses (P2.7): it changes nothing today.
+  cards.forEach(k => { const L = cardLedger(k, X); cardFixUnused(L).filter(sd => !ok.has('fix:' + k.id + ':' + sd)).forEach(sd => out.push({k: 'fixout', card: k, sd,
+    title: k.name + ': your figure for the bill of ' + fmtDate(sd) + ' is not used', why: 'It is ' + rs(state.cardfix[k.id].fix[sd]) + ', but ' + (stmtFor(sd, L.S) !== sd ? 'that day is not this card’s Stmt Date' : 'that bill is outside the bills this card works out') + ', so it changes nothing. A baseline makes later figures count; or clear it.'})); });
   return out;
 }
 function checkHtml(X) {
@@ -6409,6 +6436,7 @@ function checkHtml(X) {
     : c.k === 'nocard' ? (cards.length ? `${pick(`data-ck="${esc(c.t.id)}"`, '')}<button class="btn sm" type="button" data-act="ck-link" data-id="${esc(c.t.id)}">Link</button>` : '')
     : c.k === 'before' ? `<button class="btn sm" type="button" data-act="ck-incl" data-card="${esc(c.card.id)}" data-id="${esc(c.t.id)}">Count it</button><button class="btn ghost sm" type="button" data-act="ck-ok" data-key="in:${esc(c.t.id)}">It is inside</button>`
     : c.k === 'oldacct' ? `${cards.length ? pick(`data-ck="acct:${esc(c.a.id)}"`, c.twin ? c.twin.id : '') + `<button class="btn sm" type="button" data-act="ck-fold" data-id="${esc(c.a.id)}">Fold into the card</button>` : ''}<button class="btn ghost sm" type="button" data-act="ck-ok" data-key="acct:${esc(c.a.id)}">It is not a card</button>`
+    : c.k === 'fixout' ? `<button class="btn sm" type="button" data-act="ck-unfix" data-card="${esc(c.card.id)}" data-sd="${esc(c.sd)}">Clear it</button><button class="btn ghost sm" type="button" data-act="ck-ok" data-key="fix:${esc(c.card.id)}:${esc(c.sd)}">Leave it</button>`
     : c.k === 'bank' && c.a && !c.a.pay && isLiveAcct(c.a) ? `<button class="btn sm" type="button" data-act="set-one" data-id="${esc(c.id)}">Record balance</button><button class="btn ghost sm" type="button" data-act="ck-ok" data-key="bank:${esc(c.id)}">Ignore</button>` : '';
   if (!list.length) return '';
   return `<section class="card ckcard ck-wrap"><div class="sec-h"><h2>Card check · ${list.length} to fix</h2><span class="hint">Entries that are not reaching the card or bank they should, and why.</span></div>
@@ -6436,6 +6464,7 @@ document.addEventListener('click', async ev => {
       const left = X.txns.filter(t => t.acct === id && X.typeOf(t) === 'Transfer').length;
       if (!left) await ckConfig(cfg => { cfg.accounts = cfg.accounts.filter(x => x.id !== id); cfg.payBanks = (cfg.payBanks || []).filter(x => x !== id); });
       toast(ts.length + ' moved to ' + cardName(to) + (left ? '. ' + left + ' transfer' + (left === 1 ? '' : 's') + ' still use the copy: change ' + (left === 1 ? 'it' : 'them') + ' in Entries, then fold again.' : '. Copy removed.')); }
+    else if (a === 'ck-unfix') { await API.putFix(b.dataset.card, b.dataset.sd, null); toast('Figure cleared'); }
     else if (a === 'ck-ok') { if (await ckConfig(cfg => { cfg.checkOk = [...new Set((cfg.checkOk || []).concat([b.dataset.key]))]; })) toast('Hidden from the check'); }
   } catch (e) { toast(writeErr(e), 'bad'); }
   render();
@@ -6615,11 +6644,14 @@ function cardLedger(card, X, opt) {
     if (pay) pays.push({date: t.date, v: t.amount, t});
     else charges.push({date: t.date, v: credit ? -t.amount : t.amount, t, sd: sdAt || stmtFor(t.date, S), retro: !!sdAt});
   });
-  const cands = [stmtFor(today, S)].concat(charges.map(c => c.sd));
-  if (sd0) cands.push(sd0, sd1);
-  const first = cands.reduce((a, b) => a < b ? a : b), last = cands.reduce((a, b) => a > b ? a : b);
   const fix0 = (state.cardfix[card.id] && state.cardfix[card.id].fix) || {}, fix = {};
   Object.keys(fix0).forEach(k => { if (!base || k > base.date) fix[k] = fix0[k]; }); // R1: typed figures on or before B are inside it
+  const cands = [stmtFor(today, S)].concat(charges.map(c => c.sd));
+  if (sd0) cands.push(sd0, sd1);
+  // P2.7: with a baseline, every typed figure after it is a bill in the range, even one with no entries on it. (Without
+  // a baseline nothing changes; Card check lists a figure outside the range as not used, so no number moves by surprise.)
+  if (base) Object.keys(fix).forEach(k => { if (typeof fix[k] === 'number' && stmtFor(k, S) === k) cands.push(k); });
+  const first = cands.reduce((a, b) => a < b ? a : b), last = cands.reduce((a, b) => a > b ? a : b);
   const stmts = []; let sd = first, guard = 0;
   while (sd <= last && guard++ < 600) {
     const items = charges.filter(c => c.sd === sd);
@@ -6900,7 +6932,9 @@ function tileHtml(L) {
     s.items.forEach(i => { const k = cycleKeyOf(i.date); byCyc[k] = (byCyc[k] || 0) + i.v; });
     const from = Object.keys(byCyc).sort().map(k => cycleLabel(k) + ' ' + rs(byCyc[k])).concat(s.opening ? ['carried in ' + rs(s.opening)] : []).join(' · ') || '—';
     return `<tr><td data-l="Stmt Date">${fmtDate(s.sd)}</td><td data-l="Spends">${fmtDM(s.start)} – ${fmtDM(s.sd)}</td><td data-l="Pay By">${fmtDate(s.due)}</td><td class="n" data-l="Calculated">${rs(s.calc)}</td>
-      <td class="n" data-l="Your figure">${s.closed ? `<input class="mt${s.own ? ' set' : ''}" id="fx-${esc(c.id)}-${s.sd}" data-card="${esc(c.id)}" data-sd="${s.sd}" type="text" inputmode="decimal" autocomplete="off" placeholder="${INR.format(Math.round(s.calc))}" value="${s.own ? INR.format(Math.round(s.billed)) : ''}" aria-label="Your figure for the bill of ${fmtDate(s.sd)}">` : '—'}</td>
+      <td class="n" data-l="Your figure">${s.own ? `<b class="num">${rs(s.billed)}</b> ` : ''}${isEntry() ? (s.own ? '' : '—')
+        : (s.own ? `<button class="btn ghost sm" type="button" data-act="fx-adj" data-card="${esc(c.id)}" data-sd="${s.sd}">Turn into an adjustment</button> ` : '')
+          + `<button class="btn ghost sm" type="button" data-act="card-upd" data-id="${esc(c.id)}" data-key="${s.sd}">Set this bill</button>`}</td>
       <td class="n" data-l="Paid">${rs(s.paid)}</td><td class="n" data-l="Left">${rs(s.left)}</td><td data-l="Status"><span class="chip ${st.c}">${st.t}</span></td><td class="from" data-l="From budget cycles">${from}</td></tr>`;
   }).join('');
   const [ca, cb] = vTheme(c.name);
@@ -6917,7 +6951,7 @@ function tileHtml(L) {
     ${ctEntries(L)}
     <details class="ct-hist" data-card="${esc(c.id)}"${state.openHist[c.id] ? ' open' : ''}><summary>Bills and what is on them</summary>
       <div class="tscroll"><table class="rt"><thead><tr><th>Stmt Date</th><th>Spends</th><th>Pay By</th><th class="n">Calculated</th><th class="n">Your figure</th><th class="n">Paid</th><th class="n">Left</th><th>Status</th><th>From budget cycles</th></tr></thead><tbody>${hist}</tbody></table></div>
-      <p class="hint" style="margin:0;padding:8px 16px 12px">${L.base ? 'Bills with a Stmt Date before ' + fmtDM(L.sd0) + ' are inside the baseline. ' : ''}Type in Your figure if your bank's bill shows a different amount, for example because of fees. Clear the box to use the calculated amount.</p></details>
+      <p class="hint" style="margin:0;padding:8px 16px 12px">${L.base ? 'Bills with a Stmt Date before ' + fmtDM(L.sd0) + ' are inside the baseline. ' : ''}If your bank's bill shows a different amount, for example because of fees, tap Set this bill: it saves a card adjustment on that bill. Figures typed here before stay until you turn them into an adjustment.</p></details>
   </article>`;
 }
 // Every entry on a card, bill by bill: what you spent, refunds, your adjustments (with their note) and payments.
@@ -7757,14 +7791,6 @@ document.addEventListener('click', ev => {
   else if (a === 'e-cardpick') { payCard = b.dataset.id; renderPay(); }
   else if (a === 'e-invpick') { payInv = b.dataset.id; renderPay(); }
   else if (a === 'e-gocards') { closeEntry(); location.hash = '#vault'; }
-});
-$('#main').addEventListener('change', async ev => {
-  const el = ev.target; if (!el.classList || !el.classList.contains('mt') || !el.dataset.card) return;
-  const raw = el.value.trim(), v = raw === '' ? null : parseSigned(raw);
-  if (v !== null && isNaN(v)) { toast('Type a number, like 18450, or leave it blank', 'bad'); renderCards(ctx()); return; }
-  const cur = ((state.cardfix[el.dataset.card] || {}).fix || {})[el.dataset.sd];
-  if ((typeof cur === 'number' ? cur : null) === v) return;
-  try { await API.putFix(el.dataset.card, el.dataset.sd, v); toast(v === null ? 'Using the calculated amount' : 'Your figure saved'); } catch (e) { toast(writeErr(e), 'bad'); }
 });
 document.addEventListener('toggle', ev => { const d = ev.target; if (d && d.matches && d.matches('details.ct-hist')) state.openHist[d.dataset.card] = d.open; if (d && d.matches && d.matches('details.wtree')) { state.openTree = state.openTree || {}; state.openTree[d.dataset.tree] = d.open; } if (d && d.matches && d.matches('details.ovsec')) { const o = Object.assign({}, readPref().ovOpen); if (d.open) o[d.dataset.ov] = 1; else delete o[d.dataset.ov]; writePref({ovOpen: o}); } }, true);
 window.addEventListener('hashchange', () => {
