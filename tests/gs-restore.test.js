@@ -58,3 +58,123 @@ test('inv: survives the round trip through the sheet', async () => {
   assert.equal(back.card, '');
   assert.equal(r.data.txns.length, 4);
 });
+
+/* ---------- P1.10: the restore makes a backup copy first and changes nothing until the backup is fully written ---------- */
+const OLD_CONFIG = {cycleStartDay: 1, categories: [{id: 'old', name: 'Old category', type: 'Expense'}], accounts: [{id: 'b0', name: 'Old bank', cls: 'Bank'}], cards: []};
+/* A test copy that already has data: old entries, a balance, a card figure, reminders and another Config row. */
+function filled(extra) {
+  const gas = sheet(Object.assign({books: {}}, extra || {}));
+  const r = gas.post({session: 'tok', ops: [{t: 'config', config: OLD_CONFIG},
+    {t: 'txn', txn: {id: 'o1', date: '2026-11-02', amount: 100, cat: 'old', acct: 'b0'}}, {t: 'txn', txn: {id: 'o2', date: '2026-11-03', amount: 200, cat: 'old', acct: 'b0'}},
+    {t: 'bal', date: '2026-10-31', values: {b0: 999}}, {t: 'remput', items: [{id: 'r-old', kind: 'once', title: 'Old reminder', due: '2026-12-20'}]}]});
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const cfg = gas.ss.getSheetByName('Config'); cfg.getRange(cfg.getLastRow() + 1, 1, 1, 3).setValues([['google client id', 'abc.apps.googleusercontent.com', '']]);
+  return gas;
+}
+const TABS4 = ['Entries', 'Balances', 'CardFix', 'Config'];
+const snapshot = gas => JSON.stringify({names: gas.ss.getSheets().map(s => s.getName() + (s.hidden ? ' (hidden)' : '')), tabs: TABS4.map(n => gas.ss.tab(n))});
+const backupFiles = gas => Object.values(gas.drive.files).filter(f => gas.store.BACKUP_FOLDER_ID && f.parents.has(gas.store.BACKUP_FOLDER_ID));
+
+test('a restore saves a copy of the sheet first, then swaps in the backup and says so', async () => {
+  const gas = filled();
+  const events = [];
+  const sheetFile = gas.drive.files.sheet_test_copy;
+  Object.defineProperty(sheetFile, 'failCopy', {get() { events.push('copy'); return false; }});
+  gas.ss.failOn = (what, sh) => { events.push(what + ':' + sh.getName()); return false; };
+  const op = await restoreOp(Object.assign({}, BACKUP, {rem: {items: [{id: 'r-new', kind: 'once', title: 'From the backup', due: '2026-12-24'}], auto: [], st: {}}}));
+  const r = gas.post({session: 'tok', ops: [op]});
+  gas.ss.failOn = null;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(events[0], 'copy', 'the copy comes before any change: ' + events.slice(0, 4).join(', '));
+  assert.equal(r.restore.ok, true, JSON.stringify(r.restore));
+  const files = backupFiles(gas);
+  assert.equal(files.length, 1, 'one copy, of this spreadsheet only');
+  assert.match(files[0].name, /^Budget Tracker data \(TEST COPY\) · backup before restore \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  assert.equal(r.restore.data, files[0].name, 'the reply names the copy');
+  // The data is the backup's; the other Config row stays; the reminders are the backup's.
+  assert.deepEqual(r.data.txns.map(t => t.id).sort(), ['t1', 't2', 't3', 't4']);
+  assert.deepEqual(r.data.balances, {'2026-11-30': {date: '2026-11-30', values: {b1: 50000, fd1: 100000}}});
+  assert.deepEqual(r.data.cardfix, {c1: {card: 'c1', fix: {'2026-11-05': 1234}}});
+  assert.equal(r.data.config.cycleStartDay, 25);
+  assert.ok(gas.ss.tab('Config').some(row => row[0] === 'google client id'), 'other Config rows kept');
+  assert.deepEqual(r.rem.items.map(i => i.id), ['r-new']);
+  // Tabs: the real names, visible, nothing left over.
+  assert.deepEqual(gas.ss.getSheets().map(s => s.getName()).filter(n => /restor/.test(n)), []);
+  for (const n of TABS4) assert.equal(gas.ss.getSheetByName(n).hidden, false, n);
+  assert.equal(gas.ss.tab('Entries')[0][0], 'ID', 'header kept');
+});
+
+test('without reminders in the backup, the sheet keeps its own', async () => {
+  const gas = filled();
+  const r = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  assert.equal(r.restore.ok, true);
+  assert.deepEqual(r.rem.items.map(i => i.id), ['r-old']);
+});
+
+test('when the copy cannot be made, nothing is restored', async () => {
+  const gas = filled();
+  const before = snapshot(gas);
+  gas.drive.files.sheet_test_copy.failCopy = true;
+  const r = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  assert.equal(r.ok, true);
+  assert.equal(r.restore.ok, false);
+  assert.match(r.restore.error, /could not be saved first/);
+  assert.equal(snapshot(gas), before, 'the sheet is exactly as it was');
+  assert.deepEqual(r.data.txns.map(t => t.id).sort(), ['o1', 'o2'], 'and the app gets the old data back');
+});
+
+test('an error while writing the backup leaves the old tabs as they were', async () => {
+  const gas = filled();
+  const before = snapshot(gas);
+  gas.ss.failOn = (what, sh) => what === 'setValues' && sh.getName() === 'Config (restoring)';
+  const r = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  gas.ss.failOn = null;
+  assert.equal(r.restore.ok, false, JSON.stringify(r.restore));
+  assert.match(r.restore.error, /Nothing was changed/);
+  assert.equal(snapshot(gas), before);
+  assert.deepEqual(r.data.txns.map(t => t.id).sort(), ['o1', 'o2']);
+  assert.equal(backupFiles(gas).length, 1, 'the copy made first is still there');
+});
+
+test('an error halfway through swapping the tabs puts every name back', async () => {
+  const gas = filled();
+  const before = snapshot(gas);
+  // Entries and Balances are already swapped when CardFix fails.
+  gas.ss.failOn = (what, sh, arg) => what === 'setName' && sh.getName() === 'CardFix (restoring)' && arg === 'CardFix';
+  const r = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  gas.ss.failOn = null;
+  assert.equal(r.restore.ok, false, JSON.stringify(r.restore));
+  assert.equal(snapshot(gas), before, 'old tabs back under their own names, staging tabs gone');
+  assert.deepEqual(r.data.txns.map(t => t.id).sort(), ['o1', 'o2']);
+});
+
+test('if an old tab cannot be deleted at the end, the restore still stands', async () => {
+  const gas = filled();
+  gas.ss.failOn = (what, sh) => what === 'deleteSheet' && sh.getName() === 'Balances (before restore)';
+  const r = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  gas.ss.failOn = null;
+  assert.equal(r.restore.ok, true);
+  assert.deepEqual(r.data.txns.map(t => t.id).sort(), ['t1', 't2', 't3', 't4']);
+  assert.ok(gas.ss.getSheetByName('Balances (before restore)'), 'left for the owner to delete');
+  assert.ok(gas.logs.some(l => /Balances \(before restore\)/.test(l)));
+  // A later restore clears what was left.
+  const r2 = gas.post({session: 'tok', ops: [await restoreOp(BACKUP)]});
+  assert.equal(r2.restore.ok, true);
+  assert.equal(gas.ss.getSheetByName('Balances (before restore)'), null);
+});
+
+test('the app says the restore saved a copy first, and backups carry reminders', async () => {
+  const toasts = [];
+  const f = X.load(SRC, ['restoreDone'], {toast: (m, k) => toasts.push([m, k || ''])});
+  f.restoreDone({ok: true, backup: 'Budget Tracker backup, before restore 2026-12-11 14:05 (TEST COPY)', data: 'Budget Tracker data (TEST COPY) · backup before restore 2026-12-11 14:05'});
+  assert.match(toasts[0][0], /^Backup restored\. A copy of the sheet was saved first, in Google Drive: "Budget Tracker data \(TEST COPY\) · backup before restore 2026-12-11 14:05"\.$/);
+  f.restoreDone({ok: false, error: 'The backup could not be written (x). Nothing was changed.', data: 'copy name'});
+  assert.equal(toasts[1][1], 'bad'); assert.match(toasts[1][0], /not restored.*Nothing was changed/);
+  f.restoreDone(undefined);
+  assert.equal(toasts[2][0], 'Backup restored', 'an older script: as before');
+  assert.match(X.fn(SRC, 'flush'), /sent\.some\(o => o && o\.t === 'replace'\)\) restoreDone\(j\.restore\)/);
+  assert.match(SRC, /function backupObj\(\) \{[^\n]*rem: state\.rem/);
+  assert.match(X.fn(SRC, 'checkImport'), /pendingImport\.rem = d\.rem/);
+  const op = await restoreOp(Object.assign({}, BACKUP, {rem: {items: [], auto: [], st: {}}}));
+  assert.deepEqual(op.rem, {items: [], auto: [], st: {}});
+});

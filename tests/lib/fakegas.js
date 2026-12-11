@@ -18,6 +18,7 @@ class Range {
   getValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const v = (this.sh.data[this.r - 1 + i] || [])[this.c - 1 + j]; row.push(v === undefined ? '' : v); } out.push(row); } return out; }
   getValue() { return this.getValues()[0][0]; }
   setValues(vals) {
+    this.sh.fail('setValues', vals);
     if (vals.length !== this.nr || vals.some(r => r.length !== this.nc)) throw new Error(`setValues: ${vals.length}x${(vals[0] || []).length} into ${this.nr}x${this.nc}`);
     vals.forEach((row, i) => { const R = this.sh.row(this.r + i); row.forEach((v, j) => { R[this.c - 1 + j] = v; }); });
     return this;
@@ -28,7 +29,18 @@ class Range {
   setFontWeight() { return this; }
 }
 class Sheet {
-  constructor(name, data) { this.name = name; this.data = (data || []).map(r => r.slice()); this.hidden = false; }
+  constructor(name, data, book) { this.name = name; this.data = (data || []).map(r => r.slice()); this.hidden = false; this.book = book || null; }
+  // A test can make one call fail: book.failOn = (what, sheet, arg) => true.
+  fail(what, arg) { if (this.book && this.book.failOn && this.book.failOn(what, this, arg)) throw new Error(what + ' failed on ' + this.name); }
+  setName(n) {
+    this.fail('setName', n);
+    const b = this.book;
+    if (b) { if (b.sheets[n] && b.sheets[n] !== this) throw new Error('A sheet named ' + n + ' already exists'); delete b.sheets[this.name]; b.sheets[n] = this; }
+    this.name = n; return this;
+  }
+  showSheet() { this.hidden = false; return this; }
+  isSheetHidden() { return this.hidden; }
+  getIndex() { return this.book ? this.book.list.indexOf(this) + 1 : 1; }
   row(r) { while (this.data.length < r) this.data.push([]); return this.data[r - 1]; }
   trim() { while (this.data.length && this.data[this.data.length - 1].every(v => v === '' || v === undefined)) this.data.pop(); }
   getName() { return this.name; }
@@ -51,11 +63,17 @@ class Sheet {
   hideSheet() { this.hidden = true; }
 }
 class Spreadsheet {
-  constructor(id, tabs, name) { this.id = id; this.name = name || id; this.sheets = {}; Object.keys(tabs || {}).forEach(n => { this.sheets[n] = new Sheet(n, tabs[n]); }); }
+  constructor(id, tabs, name) { this.id = id; this.name = name || id; this.sheets = {}; this.list = []; this.failOn = null; Object.keys(tabs || {}).forEach(n => { this.insertSheet(n).data = tabs[n].map(r => r.slice()); }); }
   getId() { return this.id; }
   getName() { return this.name; }
   getSheetByName(n) { return this.sheets[n] || null; }
-  insertSheet(n) { this.sheets[n] = new Sheet(n); return this.sheets[n]; }
+  getSheets() { return this.list.slice(); }
+  insertSheet(n, index) { // index: 0-based position, as in Apps Script; at the end without one
+    if (this.sheets[n]) throw new Error('A sheet named ' + n + ' already exists');
+    const sh = new Sheet(n, [], this); sh.fail('insertSheet', n);
+    this.sheets[n] = sh; if (index === undefined) this.list.push(sh); else this.list.splice(index, 0, sh); return sh;
+  }
+  deleteSheet(sh) { sh.fail('deleteSheet'); if (this.sheets[sh.name] === sh) delete this.sheets[sh.name]; this.list = this.list.filter(x => x !== sh); }
   getSpreadsheetTimeZone() { return 'Asia/Kolkata'; }
   tab(n) { return (this.sheets[n] || {data: []}).data; }
 }

@@ -2886,6 +2886,7 @@ function applyLocal(op) {
   else if (op.t === 'replace') {
     state.config = clone(op.config); state.cycles = {}; op.txns.forEach(placeTxn);
     state.balances = clone(op.balances || {}); state.cardfix = clone(op.cardfix || {});
+    if (op.rem) state.rem = remNorm(clone(op.rem));
   }
 }
 function fromServer(d) {
@@ -2923,6 +2924,7 @@ async function flush() {
     const j = await call(wire, quick ? {since: Sync.rev} : {});
     Sync.outbox.splice(0, sent.length); Sync.inFlight = 0;
     takeReply(j);
+    if (sent.some(o => o && o.t === 'replace')) restoreDone(j.restore);
     Sync.outbox.forEach(applyLocal); // changes made while this request was in flight
     Sync.last = Date.now(); Sync.err = ''; state.got.config = true; state.stale = false; state.connErr = ''; state.killed = false;
     saveCache();
@@ -2936,6 +2938,12 @@ async function flush() {
   render();
   if (Sync.again || (Sync.outbox.length && !Sync.err)) setTimeout(flush, 300);
   else if (Sync.outbox.length) { clearTimeout(Sync.timer); Sync.timer = setTimeout(flush, 15000); }
+}
+// How a restore went (Code.gs replaceAll). The sheet's reply already holds its data: restored, or as it was.
+function restoreDone(r) {
+  if (!r) { toast('Backup restored'); return; } // an older script: it does not say
+  if (r.ok) toast('Backup restored. A copy of the sheet was saved first, in Google Drive: "' + (r.data || r.backup) + '".', '', 10000);
+  else toast('The backup was not restored: ' + r.error + (r.ok === false && r.data ? ' A copy of the sheet is in Google Drive: "' + r.data + '".' : ''), 'bad', 12000);
 }
 function takeReply(j) {
   if (j.rev) Sync.rev = j.rev;
@@ -2996,7 +3004,9 @@ const API = {
     const txns = [];
     // An investment link travels in the sheet's Card column as inv:<id>, exactly as flush() sends it.
     for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) { const b = txnBody(Object.assign({}, t, {id})); txns.push(b.inv ? Object.assign({}, b, {card: INV_PFX + b.inv}) : b); }
-    queue({t: 'replace', config: clone(data.config), txns, balances: clone(data.balances || {}), cardfix: clone(data.cardfix || {})});
+    const op = {t: 'replace', config: clone(data.config), txns, balances: clone(data.balances || {}), cardfix: clone(data.cardfix || {})};
+    if (data.rem) op.rem = clone(data.rem);
+    queue(op);
   }
 };
 function signedIn() { return !!(Sync.session || Sync.key); }
@@ -7224,7 +7234,7 @@ function lastBackupText() {
   if (!b || !b.at) return 'No backup copy in Google Drive yet. To have one made every Sunday, run setupWeeklyBackup() once in the sheet\'s script editor.';
   return 'Last backup copy in Google Drive: ' + backupWhen(b.at) + ' (' + (b.name || 'backup') + ').' + (b.errors && b.errors.length ? ' Not included: ' + b.errors.join(', ') + '.' : '') + (b.kind === 'weekly' ? ' A new one is made every Sunday; the last 8 are kept.' : '');
 }
-function backupObj() { return {app: 'budget-tracker', v: 2, exported: new Date().toISOString(), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix}; }
+function backupObj() { return {app: 'budget-tracker', v: 2, exported: new Date().toISOString(), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null}; }
 async function offerFile(filename, text, mime) {
   {
     try { const url = URL.createObjectURL(new Blob([text], {type: mime})); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500); return; } catch (e) {}
@@ -7254,6 +7264,7 @@ function checkImport(text) {
     for (const [k, v] of Object.entries(d.cardfix || {})) if (/^[A-Za-z0-9_\-]{1,80}$/.test(k) && v && typeof v.fix === 'object') cardfix[k] = {card: k, fix: v.fix};
     const n = Object.values(cycles).reduce((a, c) => a + Object.values(c.txns).filter(Boolean).length, 0);
     pendingImport = {config: d.config, cycles, balances, cardfix};
+    if (d.rem && typeof d.rem === 'object' && !Array.isArray(d.rem)) pendingImport.rem = d.rem; // reminders: in backups made since Dec 2026
     sum.textContent = `This backup has ${d.config.categories.length} categories, ${d.config.accounts.length} accounts, ${(d.config.cards || []).length} credit cards, ${n} entries and ${Object.keys(balances).length} balance snapshots${d.exported ? ', exported ' + new Date(d.exported).toLocaleDateString('en-IN') : ''}.`;
     sum.hidden = false; go.disabled = false;
   } catch (e) { err.textContent = "That isn't a Budget Tracker backup. Check you copied all of the text."; err.hidden = false; }
@@ -7353,7 +7364,7 @@ $('#impGo').addEventListener('click', async () => {
   if (!pendingImport) return; const b = $('#impGo');
   if (!arm(b, 'import', 'Tap again to replace everything')) return;
   b.disabled = true;
-  try { await API.replaceAll(pendingImport); state.dirty = false; state.draft = null; $('#impScrim').hidden = true; toast('Backup restored'); }
+  try { await API.replaceAll(pendingImport); state.dirty = false; state.draft = null; $('#impScrim').hidden = true; toast('Restoring the backup. A copy of the sheet is saved in Google Drive first.', '', 6000); }
   catch (e) { $('#impErr').textContent = writeErr(e); $('#impErr').hidden = false; }
   b.disabled = false;
 });

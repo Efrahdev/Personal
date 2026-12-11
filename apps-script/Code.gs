@@ -77,7 +77,7 @@ function doPost(e) {
     var who = authorise(ss, req);
     if (!who.ok) return out(who);
     if (req.contacts) return out(contactsSync(req.contacts, who.user)); // Contacts page: its own spreadsheet, nothing else
-    var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], role = who.user.role, killErr = '';
+    var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], role = who.user.role, killErr = '', restore = null;
     var rev = props.getProperty('REV') || '';
     if (!ops.length && req.since && rev && req.since === rev && !req.vault && !(Array.isArray(req.noteIds) && req.noteIds.length) && !who.session)
       return out({ok: true, same: true, rev: rev, me: who.user, at: Date.now(), lastBackup: role === 'Entry' ? undefined : lastBackup(props)});
@@ -93,6 +93,7 @@ function doPost(e) {
       if (op.t === 'adduser' || op.t === 'deluser') { userOp(ss, op, who.user); continue; }
       if (op.t === 'vput' || op.t === 'vdel') { vaultOps.push(op); continue; }
       if (REM_OPS[op.t]) { try { remOp(ss, props, op, who.user); } catch (x) { Logger.log('reminders: ' + x); } continue; }
+      if (op.t === 'replace') { restore = replaceAll(ss, op); continue; } // the app is told how it went (reply.restore)
       if (op.t === 'nput' || op.t === 'ndel' || op.t === 'ndelall' || op.t === 'nmeta') { try { noteOp(ss, op, who.user); } catch (x) { noteErrors.push({id: (op.note || op).id, error: String(x && x.message || x)}); } continue; }
       applyOp(ss, op);
     }
@@ -106,6 +107,7 @@ function doPost(e) {
     var reply = {ok: true, applied: ops.length, rev: rev, me: who.user, at: Date.now()};
     if (!lite) reply.data = role === 'Entry' ? entryData(ss, who.user) : readAll(ss);
     if (who.session) reply.session = who.session;
+    if (restore) reply.restore = restore;
     if (role === 'Owner') { reply.users = listUsers(ss); reply.entryLinks = listEntryLinks(props); reply.killCode = !!props.getProperty('KILL_CODE'); if (killErr) reply.killErr = killErr; }
     if (req.vault && who.user.role === 'Owner') reply.vault = readVault(ss);
     if (!lite && role !== 'Entry') { try { reply.rem = readRem(ss); } catch (x) {} }
@@ -711,27 +713,87 @@ function applyOp(ss, op) {
     case 'bal': if (dstr(op.date)) putBalance(ss, dstr(op.date), op.values, cfg); break;
     case 'delbal': deleteRowsWhere(ss.getSheetByName('Balances'), function (row) { return dstr(row[0]) === op.date; }); break;
     case 'fix': putFix(ss, op.card, op.sd, op.v, cfg); break;
-    case 'replace': replaceAll(ss, op); break;
   }
 }
-function clearBody(sh) { if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1); }
+/* Restore a backup (the app's "Restore a backup"). Nothing is changed until the backup is fully written:
+   1. A copy of this spreadsheet goes to the backup folder first (makeBackupSet); if it cannot be made, nothing is restored.
+   2. The backup's rows go into hidden staging tabs ("Entries (restoring)" and so on) and their row counts are checked.
+   3. The names are swapped: each old tab becomes "… (before restore)", each staging tab takes the real name. A failure
+      here puts back every name already swapped.
+   4. Only then are the old tabs deleted.
+   A failure before step 4 leaves the data as it was. Other Config rows (sign-in settings and the like) are kept; the
+   reminders row is replaced only when the backup carries reminders. Returns {ok, backup, data} or {ok: false, error}. */
+var RESTORE_TABS = ['Entries', 'Balances', 'CardFix', 'Config'], RESTORE_NEW = ' (restoring)', RESTORE_OLD = ' (before restore)';
 function replaceAll(ss, op) {
-  if (!op.config || !Array.isArray(op.config.categories)) return;
-  ['Entries', 'Balances', 'CardFix'].forEach(function (n) { clearBody(ss.getSheetByName(n)); });
-  writeConfig(ss, op.config);
-  var sh = ss.getSheetByName('Entries');
-  var data = (op.txns || []).filter(function (t) { return t && t.id && dstr(t.date) && isFinite(+t.amount); })
-    .map(function (t) { return txnRow(t, op.config); });
-  if (data.length) {
-    sh.getRange(2, 1, data.length, data[0].length).setNumberFormat('@');
-    sh.getRange(2, E.amount + 1, data.length, 1).setNumberFormat('#,##0.00');
-    sh.getRange(2, 1, data.length, data[0].length).setValues(data);
-  }
-  Object.keys(op.balances || {}).forEach(function (d) { putBalance(ss, d, op.balances[d].values, op.config); });
+  if (!op.config || !Array.isArray(op.config.categories)) return {ok: false, error: 'The backup has no categories, so nothing was restored.'};
+  var set;
+  try { set = makeBackupSet('restore'); }
+  catch (e) { return {ok: false, error: 'A copy of the sheet could not be saved first (' + (e && e.message || e) + '), so nothing was restored.'}; }
+  var cfg = op.config, M = maps(cfg), want = {}, head = {};
+  want.Entries = (op.txns || []).filter(function (t) { return t && t.id && dstr(t.date) && isFinite(+t.amount); }).map(function (t) { return txnRow(t, cfg); });
+  want.Balances = [];
+  Object.keys(op.balances || {}).forEach(function (d) {
+    var dd = dstr(d), v = (op.balances[d] && op.balances[d].values) || {}; if (!dd) return;
+    Object.keys(v).forEach(function (id) { if (isFinite(+v[id]) && v[id] !== null && v[id] !== '') want.Balances.push([dd, id, M.acct[id] ? M.acct[id].name : '', +v[id]]); });
+  });
+  want.CardFix = [];
   Object.keys(op.cardfix || {}).forEach(function (c) {
     var fx = (op.cardfix[c] && op.cardfix[c].fix) || {};
-    Object.keys(fx).forEach(function (sd) { putFix(ss, c, sd, fx[sd], op.config); });
+    Object.keys(fx).forEach(function (sd) { var v = fx[sd]; if (dstr(sd) && v !== null && v !== undefined && v !== '' && isFinite(+v)) want.CardFix.push([c, M.card[c] ? M.card[c].name : '', dstr(sd), +v]); });
   });
+  var old = {}, width = {}, pad = function (r, w) { r = r.slice(0, w); while (r.length < w) r.push(''); return r; };
+  RESTORE_TABS.forEach(function (n) { // each tab keeps its own header row, extra columns too
+    old[n] = ss.getSheetByName(n);
+    width[n] = Math.max(TABS[n].length, old[n].getLastColumn());
+    var h = old[n].getRange(1, 1, 1, width[n]).getValues()[0];
+    head[n] = h.some(function (v) { return String(v) !== ''; }) ? h : pad(TABS[n], width[n]);
+  });
+  var keepRem = !(op.rem && typeof op.rem === 'object');
+  want.Config = rows(old.Config).filter(function (r) { var k = String(r[0]); return !/^config part \d+$/.test(k) && (keepRem || k !== 'reminders'); });
+  var s = JSON.stringify(cfg);
+  for (var i = 0, p = 1; i < s.length; i += CHUNK, p++) want.Config.push(['config part ' + p, s.slice(i, i + CHUNK), p === 1 ? 'Categories, budgets, accounts and cards. Change these in the app, not here.' : '']);
+  if (!keepRem) { var rem = remClean(op.rem); remPrune(rem); want.Config.push(['reminders', JSON.stringify(rem), 'Reminders and what you did with them. Set them in the app.']); }
+  // 2. Staging tabs, hidden, next to the real ones.
+  var staged = {};
+  try {
+    RESTORE_TABS.forEach(function (n) {
+      [n + RESTORE_NEW, n + RESTORE_OLD].forEach(function (x) { var left = ss.getSheetByName(x); if (left) ss.deleteSheet(left); }); // left from an earlier attempt
+      var sh = staged[n] = ss.insertSheet(n + RESTORE_NEW, old[n].getIndex());
+      sh.hideSheet();
+      sh.getRange('A:Z').setNumberFormat('@');
+      sh.getRange(1, 1, 1, width[n]).setValues([head[n]]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      var data = want[n].map(function (r) { return pad(r, width[n]); });
+      if (data.length) {
+        if (n === 'Entries') sh.getRange(2, E.amount + 1, data.length, 1).setNumberFormat('#,##0.00');
+        if (n === 'Balances') sh.getRange(2, 4, data.length, 1).setNumberFormat('#,##0.00');
+        sh.getRange(2, 1, data.length, width[n]).setValues(data);
+      }
+      var got = Math.max(0, sh.getLastRow() - 1);
+      if (got !== data.length) throw new Error(n + ': ' + got + ' rows written, ' + data.length + ' expected');
+    });
+  } catch (e) {
+    Object.keys(staged).forEach(function (n) { try { ss.deleteSheet(staged[n]); } catch (x) {} });
+    return {ok: false, error: 'The backup could not be written (' + (e && e.message || e) + '). Nothing was changed.', backup: set.name, data: set.data};
+  }
+  // 3. Swap the names; on any failure, put back the ones already swapped.
+  var swapped = [];
+  try {
+    RESTORE_TABS.forEach(function (n) {
+      old[n].setName(n + RESTORE_OLD); swapped.push(n);
+      staged[n].setName(n); staged[n].showSheet();
+    });
+  } catch (e) {
+    swapped.reverse().forEach(function (n) {
+      try { if (staged[n].getName() === n) staged[n].setName(n + RESTORE_NEW); } catch (x) {}
+      try { old[n].setName(n); } catch (x) {}
+    });
+    RESTORE_TABS.forEach(function (n) { try { if (ss.getSheetByName(n) === old[n]) ss.deleteSheet(staged[n]); } catch (x) {} });
+    return {ok: false, error: 'The restored tabs could not be put in place (' + (e && e.message || e) + '). Nothing was changed.', backup: set.name, data: set.data};
+  }
+  // 4. The old tabs go.
+  RESTORE_TABS.forEach(function (n) { try { ss.deleteSheet(old[n]); } catch (e) { Logger.log('restore: the old ' + n + ' tab could not be deleted; it is still there as "' + n + RESTORE_OLD + '".'); } });
+  return {ok: true, backup: set.name, data: set.data};
 }
 function readAll(ss) {
   var cfg = readConfig(ss);
@@ -1242,12 +1304,12 @@ function makeBackupSet(kind) {
   var set = {at: Date.now(), kind: kind, name: 'Budget Tracker backup, ' + label + test, files: [], errors: []};
   var data = DriveApp.getFileById(ss.getId()).makeCopy(ss.getName() + ' · backup ' + label, folder);
   set.files.push(data.getId()); set.data = data.getName();
-  var cid = contactsId();
+  var cid = kind === 'restore' ? '' : contactsId(); // a restore changes only this spreadsheet, so only it is copied first
   if (cid) {
     try { var ct = DriveApp.getFileById(cid).makeCopy('Budget Tracker contacts' + test + ' · backup ' + label, folder); set.files.push(ct.getId()); }
     catch (e) { set.errors.push('contacts (' + (e && e.message || e) + ')'); }
   }
-  try {
+  if (kind !== 'restore') try {
     var blobs = [], names = {}, it = notesFolder().getFiles();
     while (it.hasNext()) {
       var nf = it.next(); if (nf.isTrashed()) continue;
@@ -1258,7 +1320,7 @@ function makeBackupSet(kind) {
   } catch (e) { set.errors.push('notes (' + (e && e.message || e) + ')'); }
   var sets = backupSets(p); sets.push({at: set.at, kind: kind, name: set.name, files: set.files});
   p.setProperty('BACKUP_SETS', JSON.stringify(pruneBackups(sets, folder.getId())));
-  p.setProperty('LAST_BACKUP', JSON.stringify({at: set.at, kind: kind, name: set.name, data: set.data, errors: set.errors}));
+  if (kind === 'weekly') p.setProperty('LAST_BACKUP', JSON.stringify({at: set.at, kind: kind, name: set.name, data: set.data, errors: set.errors}));
   return set;
 }
 function backupSets(p) { try { var s = JSON.parse(p.getProperty('BACKUP_SETS') || '[]'); return Array.isArray(s) ? s : []; } catch (e) { return []; } }
