@@ -806,7 +806,7 @@ details.ct-hist[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .dline .btn.sm{min-height:40px}
 .ck{display:flex;flex-direction:column;gap:10px;padding:4px 18px 16px}.ck-i{padding:12px 14px;border-radius:14px;background:var(--fill,rgba(127,127,127,.08))}
 .ck-t{font-weight:700}.ck-w{color:var(--ink-3);font-size:calc(14px*var(--fs,1));margin-top:2px}.ck-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}.ck-f select{min-height:38px;max-width:100%}
-.cu-conf{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:8px}.cu-conf .f{display:block;min-width:0}.cu-conf .cu-wide{grid-column:1/-1}.cu-conf .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cu-conf input,.cu-conf select{width:100%}.cu-rm{margin-top:12px;color:var(--bad)}.ck-wrap{margin-bottom:14px}
+.cu-conf{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:8px}.cu-conf .f{display:block;min-width:0}.cu-conf .cu-wide{grid-column:1/-1}.cu-conf .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cu-conf input,.cu-conf select{width:100%}.cu-rm{margin-top:12px;color:var(--bad)}.cu-rmb{margin-top:10px;padding:12px;border-radius:12px;background:var(--bad-soft);color:var(--ink)}.cu-rmb p{margin:0}.cu-rmb .ck-f select{flex:1 1 140px}.ck-wrap{margin-bottom:14px}
 .cu-seg{display:flex}.cu-seg .segb{flex:1 1 0}.cu-ht{font-weight:700;margin:6px 0 4px;font-size:calc(14px*var(--fs,1));color:var(--ink-3)}
 .adjform{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px}
 .adjkind{align-self:stretch;display:grid;grid-template-columns:1fr 1fr}.adjkind .segb,.adjsign .segb{white-space:nowrap;padding:0 12px}.adjexp{margin:0}
@@ -2457,6 +2457,7 @@ body[data-view="contacts"] main{padding:0}
       </div>
       <p class="hint" id="cuConfPv" aria-live="polite" style="margin:0"></p>
       <button class="btn ghost sm cu-rm" type="button" data-act="cu-remove">Remove this card</button>
+      <div class="cu-rmb" id="cuRm" aria-live="polite" hidden></div>
     </div>
     <div class="err" id="cuErr" hidden></div>
     <div class="sheet-actions">
@@ -6016,7 +6017,7 @@ function cuOpt(B) { return B.list.find(o => o.key === CU.key) || B.list[0]; }
 function openCardUpd(id, tab) {
   const card = cardList().find(k => k.id === id); if (!card) { toast('That card is not in your list', 'bad'); return; }
   CU.id = id; CU.tab = tab || 'bill'; CU.mode = 'set'; CU.key = 'owed';
-  $('#cuAmt').value = ''; $('#cuNote').value = ''; $('#cuErr').hidden = true; $('#cuForm').scrollTop = 0;
+  $('#cuAmt').value = ''; $('#cuNote').value = ''; $('#cuErr').hidden = true; $('#cuRm').hidden = true; $('#cuForm').scrollTop = 0;
   cuConfFill(card); cuFill(true); $('#cuScrim').hidden = false;
   if (CU.tab === 'bill') setTimeout(() => { const b = $('#cuAmt'); if (b && b.select) b.select(); }, 60);
 }
@@ -6071,6 +6072,49 @@ function cuConfRead() {
 function cuConfPv() { const card = cuCard(); if (card) $('#cuConfPv').textContent = cardOpenPreview(Object.assign({}, card, cuConfRead())); }
 document.addEventListener('input', ev => { if (!ev.target || !ev.target.closest) return; if (ev.target.id === 'cuAmt') cuPreview(); else if (ev.target.closest('#cuConfPane')) cuConfPv(); });
 document.addEventListener('change', ev => { if (ev.target && ev.target.closest && ev.target.closest('#cuConfPane')) cuConfPv(); });
+/* Removing a card (P1.7): never while it still owes ₹1 or more, is ₹1 or more in credit, or has entries dated after today,
+   or that money would vanish from every screen. Offered instead: set what you owe to zero (a card adjustment, like any
+   other change on this sheet) or merge the card into another one. */
+function cardRemoveBlock(card, X) {
+  const L = cardLedger(card, X), today = todayStr(), owed = r2(L.owed);
+  const later = X.txns.filter(t => t.card === card.id && t.date > today).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return Math.abs(owed) >= 1 || later.length ? {owed, later} : null;
+}
+// The card adjustment that takes what you owe to 0. Dated today (not on the next Stmt Date), so it counts now and is
+// not itself an entry dated after today.
+function cardZeroTxn(card, owed, catId) {
+  owed = r2(owed);
+  return {id: newId(), date: todayStr(), amount: Math.abs(owed), cat: catId, acct: '', card: card.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: owed > 0,
+    note: 'Set owed to ' + rs(0) + ' · was ' + rs(owed) + ', before removing the card'};
+}
+// Moves every entry to the card kept and removes this one. If entries count differently there (starting figures), one
+// card adjustment keeps the total owed on the two cards.
+async function cardMergeInto(card, toId) {
+  const to = cardList().find(k => k.id === toId); if (!to || to.id === card.id) return null;
+  if (state.dirty) throw new Error('Save or discard your Setup changes first.');
+  const X0 = ctx(), want = r2(cardLedger(to, X0).owed + cardLedger(card, X0).owed), ts = X0.txns.filter(t => t.card === card.id);
+  await ckMove(ts, to.id);
+  await ckConfig(cfg => { cfg.cards = (cfg.cards || []).filter(x => x.id !== card.id); cfg.cardsRemoved = (cfg.cardsRemoved || []).filter(x => x.id !== card.id).concat([{id: card.id, name: card.name}]); });
+  const d = r2(want - cardLedger(to, ctx()).owed);
+  if (Math.abs(d) >= 1) {
+    const cat = await ensureCardAdjCat();
+    await API.putTxn({id: newId(), date: todayStr(), amount: Math.abs(d), cat: cat.id, acct: '', card: to.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: d < 0,
+      note: 'Merged ' + card.name + ' into this card · owed kept at ' + rs(want)});
+  }
+  return {to, moved: ts.length, adj: d};
+}
+function cuRmShow(card, blk) {
+  const box = $('#cuRm');
+  if (!blk) { paint(box, '<p>Nothing is owed on this card now. Tap Remove this card to remove it.</p>'); box.hidden = false; return; }
+  const others = cardList().filter(k => k.id !== card.id), n = blk.later.length;
+  const why = [Math.abs(blk.owed) >= 1 ? (blk.owed > 0 ? 'you still owe ' + rs(blk.owed) + ' on it' : 'it is ' + rs(-blk.owed) + ' in credit') : '',
+    n ? n + (n === 1 ? ' entry on it is' : ' entries on it are') + ' dated after today (from ' + fmtDM(blk.later[0].date) + ')' : ''].filter(Boolean).join(', and ');
+  paint(box, `<p><b>This card can't be removed yet:</b> ${esc(why)}. Removing it would lose that from every screen.</p>
+    <div class="ck-f">${Math.abs(blk.owed) >= 1 ? '<button class="btn sm" type="button" data-act="cu-zero">Set to zero</button>' : ''}
+    ${others.length ? `<select id="cuMergeTo" aria-label="Card to merge into">${others.map(k => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('')}</select><button class="btn sm" type="button" data-act="cu-merge">Merge into this card</button>` : ''}</div>
+    <p class="hint" style="margin-top:8px">${Math.abs(blk.owed) >= 1 ? 'Set to zero saves a card adjustment (you can delete it later). ' : ''}${others.length ? 'Merge moves every entry to the card you pick and keeps the total owed.' : n ? 'Move or delete the later entries first.' : ''}</p>`);
+  box.hidden = false;
+}
 $('#cuBill').addEventListener('change', ev => { CU.key = ev.target.value; if (CU.mode === 'set') $('#cuAmt').value = ''; cuFill(CU.mode === 'set'); });
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act^="cu-"], [data-act="card-upd"], [data-act="close-cu"]'); if (!b) return;
@@ -6083,8 +6127,16 @@ document.addEventListener('click', async ev => {
     try { const X0 = ctx(), t = X0.txns.find(x => x.id === b.dataset.id); await API.delTxn(b.dataset.id, b.dataset.doc); impactToast('Adjustment deleted', t, null, X0); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-unfix') { if (!arm(b, 'cuf' + b.dataset.sd, '✓')) return;
     try { await API.putFix(CU.id, b.dataset.sd, null); toast('Using the worked-out amount for that bill'); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
-  if (a === 'cu-remove') { if (!arm(b, 'curm' + CU.id, 'Tap again to remove')) return;
-    const card = cuCard(); if (!card) return;
+  if (a === 'cu-zero') { const card = cuCard(); if (!card) return; if (!arm(b, 'cuz' + CU.id, 'Tap again to set to zero')) return;
+    try { const X0 = ctx(), owed = r2(cardLedger(card, X0).owed);
+      if (Math.abs(owed) >= 1) { const cat = await ensureCardAdjCat(), t = cardZeroTxn(card, owed, cat.id); await API.putTxn(t); impactToast('Set to zero', null, t, X0); }
+      cuFill(false); cuRmShow(card, cardRemoveBlock(card, ctx())); } catch (e) { toast(e.message || writeErr(e), 'bad'); } return; }
+  if (a === 'cu-merge') { const card = cuCard(), sel = $('#cuMergeTo'); if (!card || !sel || !sel.value) return; if (!arm(b, 'cumg' + CU.id, 'Tap again to merge')) return;
+    try { const r = await cardMergeInto(card, sel.value); if (r) { $('#cuScrim').hidden = true; toast(card.name + ' merged into ' + r.to.name + ': ' + r.moved + (r.moved === 1 ? ' entry' : ' entries') + ' moved' + (Math.abs(r.adj) >= 1 ? ', owed kept with one card adjustment' : '') + '.'); } }
+    catch (e) { toast(e.message || writeErr(e), 'bad'); } return; }
+  if (a === 'cu-remove') { const card = cuCard(); if (!card) return;
+    const blk = cardRemoveBlock(card, ctx()); if (blk) { cuRmShow(card, blk); return; } // never while it owes, is in credit or has later entries
+    if (!arm(b, 'curm' + CU.id, 'Tap again to remove')) return;
     try { if (await ckConfig(cfg => { cfg.cards = (cfg.cards || []).filter(x => x.id !== card.id); cfg.cardsRemoved = (cfg.cardsRemoved || []).filter(x => x.id !== card.id).concat([{id: card.id, name: card.name}]); })) { $('#cuScrim').hidden = true; toast(card.name + ' removed. Its entries stay, marked Removed card.'); } } catch (e) { toast(writeErr(e), 'bad'); } }
 });
 $('#cuForm').addEventListener('submit', async ev => {
