@@ -50,31 +50,4 @@ test('the Remove button asks cardRemoveBlock before anything is changed', () => 
   assert.match(src, /data-act="cu-zero">Set to zero</);
   assert.match(src, /data-act="cu-merge">Merge into this card</);
 });
-
-test('Merge moves every entry to the card kept, removes the card and keeps the total owed', async () => {
-  const keep = {id: 'c1', name: 'HDFC Regalia', stmtDay: 5, dueDay: 25};
-  // The card that goes has starting figures (₹5,000 owed on 1 Nov) and an older entry already inside them.
-  const drop = {id: 'c2', name: 'HDFC old', stmtDay: 5, dueDay: 25, openBilled: 5000, openUnbilled: 0, openDate: '2026-11-01', openAt: 1};
-  const txns = [spend('k1', '2026-11-20', 700), Object.assign(spend('d0', '2026-10-15', 900), {card: 'c2'}), Object.assign(spend('d1', '2026-11-25', 1200), {card: 'c2'}),
-    Object.assign(spend('d2', '2026-12-20', 300), {card: 'c2'})];
-  let n = 0;
-  const L = ledger({cards: [keep, drop], names: ['ckConfig', 'ckMove', 'ensureCardAdjCat', 'cardMergeInto'], sandbox: {newId: () => 'adj' + (++n), rs: v => '₹' + Math.round(v),
-    clone: o => JSON.parse(JSON.stringify(o)), toast() {}}});
-  const {sb, ctx} = L;
-  sb.state.dirty = false;
-  sb.ctx = () => ctx(txns);
-  sb.API = {
-    putTxn: async t => { const i = txns.findIndex(x => x.id === t.id); if (i >= 0) txns[i] = Object.assign({}, t); else txns.push(Object.assign({}, t)); },
-    saveConfig: async c => { sb.state.config = c; }
-  };
-  const before = sb.cardLedger(keep, ctx(txns)).owed + sb.cardLedger(drop, ctx(txns)).owed;
-  const r = await sb.cardMergeInto(drop, 'c1');
-  assert.equal(r.moved, 3);
-  assert.ok(txns.every(t => t.card !== 'c2'), 'no entry left on the card that went');
-  assert.deepEqual(sb.state.config.cards.map(k => k.id), ['c1']);
-  assert.deepEqual(JSON.parse(JSON.stringify(sb.state.config.cardsRemoved)), [{id: 'c2', name: 'HDFC old'}], 'its name is kept for old entries');
-  assert.equal(Math.round(sb.cardLedger(keep, ctx(txns)).owed), Math.round(before), 'the total owed did not change');
-  const adj = txns.filter(t => t.tag === 'Adjustment');
-  assert.equal(adj.length, 1, 'one card adjustment carries the starting figures across');
-  assert.equal(adj[0].card, 'c1');
-});
+// Merging is tested in card-merge.test.js (P2.8: the kept card gets a baseline).

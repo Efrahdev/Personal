@@ -6280,22 +6280,44 @@ function cardZeroTxn(card, owed, catId) {
   return {id: newId(), date: todayStr(), amount: Math.abs(owed), cat: catId, acct: '', card: card.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: owed > 0,
     note: 'Set owed to ' + rs(0) + ' · was ' + rs(owed) + ', before removing the card'};
 }
-// Moves every entry to the card kept and removes this one. If entries count differently there (starting figures), one
-// card adjustment keeps the total owed on the two cards.
+/* Merging a card into another (P2.8). Before anything moves: one day D for both cards, the latest of the kept card's
+   last Stmt Date, either card's baseline and either card's starting-figures day, so everything either card held by
+   then sits inside one baseline. The kept card's new baseline is what both owed at the end of D (a + b); entries after
+   D count on the kept card as before. Returns the plan; nothing is saved here. */
+function cardMergePlan(card, to, X, today) {
+  today = today || todayStr();
+  const La = cardLedger(to, X), Lb = cardLedger(card, X), ds = [cbDefaultDate(to, today)];
+  [La, Lb].forEach(L => { if (L.base) ds.push(L.base.date); else if (L.openDate && (L.openB || L.openU)) ds.push(L.openDate); });
+  const date = ds.filter(d => d <= today).reduce((m, d) => d > m ? d : m, ds[0]);
+  const a = r2(cardOwedAsOf(La, date)), b = r2(cardOwedAsOf(Lb, date)), owed = r2(a + b);
+  const S = dayOf(to.stmtDay, 1), s0 = stmtFor(date, S), onSd = s0 === date, sd0 = onSd ? s0 : stepStmt(s0, S, -1);
+  const unb = onSd ? 0 : r2(X.txns.filter(t => (t.card === to.id || t.card === card.id) && t.date > sd0 && t.date <= date && !isCardPay(t.cat, X.cm))
+    .reduce((v, t) => v + (t.refund || X.typeOf(t) === 'Income' ? -t.amount : t.amount), 0));
+  return {date, a, b, owed, billed: onSd ? '' : cbBilled(owed, unb), moved: X.txns.filter(t => t.card === card.id), want: r2(La.owed + Lb.owed)};
+}
+const mergeText = (card, to, P) => (state.basesOk ? 'Merging sets ' + to.name + '’s baseline to ' + rs(P.owed) + ' owed on ' + fmtDM(P.date) + ' (' + rs(P.a) + ' + ' + rs(P.b) + ' on ' + card.name + '), then moves '
+  : 'Merging moves ') + P.moved.length + (P.moved.length === 1 ? ' entry' : ' entries') + ' and keeps the total owed. Tap again to merge.';
+// Merges: the kept card's baseline first (when the script stores baselines), then every entry moves with its Created at
+// kept, then the card goes to cardsRemoved. If what you owe in all still differs by ₹1 or more (a typed bill figure on
+// the card that goes, different Stmt Dates), one card adjustment dated today keeps the total.
 async function cardMergeInto(card, toId) {
   const to = cardList().find(k => k.id === toId); if (!to || to.id === card.id) return null;
   if (state.dirty) throw new Error('Save or discard your Setup changes first.');
-  const X0 = ctx(), want = r2(cardLedger(to, X0).owed + cardLedger(card, X0).owed), ts = X0.txns.filter(t => t.card === card.id);
-  await ckMove(ts, to.id);
+  const X0 = ctx(), P = cardMergePlan(card, to, X0), withBase = !!state.basesOk;
+  if (withBase) await API.putBase({id: newId(), card: to.id, date: P.date, owed: P.owed, billed: P.billed, at: Date.now(),
+    note: 'Merged ' + card.name + ' into this card: ' + rs(P.a) + ' + ' + rs(P.b) + ' owed on ' + fmtDM(P.date)});
+  await ckMove(P.moved, to.id);
   await ckConfig(cfg => { cfg.cards = (cfg.cards || []).filter(x => x.id !== card.id); cfg.cardsRemoved = (cfg.cardsRemoved || []).filter(x => x.id !== card.id).concat([{id: card.id, name: card.name}]); });
-  const d = r2(want - cardLedger(to, ctx()).owed);
+  const d = r2(P.want - cardLedger(to, ctx()).owed);
   if (Math.abs(d) >= 1) {
     const cat = await ensureCardAdjCat();
     await API.putTxn({id: newId(), date: todayStr(), amount: Math.abs(d), cat: cat.id, acct: '', card: to.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: d < 0,
-      note: 'Merged ' + card.name + ' into this card · owed kept at ' + rs(want)});
+      note: 'Merged ' + card.name + ' into this card · owed kept at ' + rs(P.want)});
   }
-  return {to, moved: ts.length, adj: d};
+  return {to, moved: P.moved.length, adj: d, base: withBase ? P : null};
 }
+const mergeDone = (card, r) => card.name + ' merged into ' + r.to.name + ': ' + (r.base ? 'baseline ' + rs(r.base.owed) + ' on ' + fmtDM(r.base.date) + ', ' : '') + r.moved + (r.moved === 1 ? ' entry' : ' entries') + ' moved'
+  + (Math.abs(r.adj) >= 1 ? ', owed kept with one card adjustment' : '') + '.';
 function cuRmShow(card, blk) {
   const box = $('#cuRm');
   if (!blk) { paint(box, '<p>Nothing is owed on this card now. Tap Remove this card to remove it.</p>'); box.hidden = false; return; }
@@ -6305,7 +6327,7 @@ function cuRmShow(card, blk) {
   paint(box, `<p><b>This card can't be removed yet:</b> ${esc(why)}. Removing it would lose that from every screen.</p>
     <div class="ck-f">${Math.abs(blk.owed) >= 1 ? '<button class="btn sm" type="button" data-act="cu-zero">Set to zero</button>' : ''}
     ${others.length ? `<select id="cuMergeTo" aria-label="Card to merge into">${others.map(k => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('')}</select><button class="btn sm" type="button" data-act="cu-merge">Merge into this card</button>` : ''}</div>
-    <p class="hint" style="margin-top:8px">${Math.abs(blk.owed) >= 1 ? 'Set to zero saves a card adjustment (you can delete it later). ' : ''}${others.length ? 'Merge moves every entry to the card you pick and keeps the total owed.' : n ? 'Move or delete the later entries first.' : ''}</p>`);
+    <p class="hint" style="margin-top:8px">${Math.abs(blk.owed) >= 1 ? 'Set to zero saves a card adjustment (you can delete it later). ' : ''}${others.length ? 'Merge sets a baseline on the card you pick, with what both cards owed on one day, then moves every entry to it, so the total owed stays the same.' : n ? 'Move or delete the later entries first.' : ''}</p>`);
   box.hidden = false;
 }
 $('#cuBill').addEventListener('change', ev => { CU.key = ev.target.value; if (CU.mode === 'set') $('#cuAmt').value = ''; cuFill(CU.mode === 'set'); });
@@ -6334,8 +6356,9 @@ document.addEventListener('click', async ev => {
     try { const X0 = ctx(), owed = r2(cardLedger(card, X0).owed);
       if (Math.abs(owed) >= 1) { const cat = await ensureCardAdjCat(), t = cardZeroTxn(card, owed, cat.id); await API.putTxn(t); impactToast('Set to zero', null, t, X0); }
       cuFill(false); cuRmShow(card, cardRemoveBlock(card, ctx())); } catch (e) { toast(e.message || writeErr(e), 'bad'); } return; }
-  if (a === 'cu-merge') { const card = cuCard(), sel = $('#cuMergeTo'); if (!card || !sel || !sel.value) return; if (!arm(b, 'cumg' + CU.id, 'Tap again to merge')) return;
-    try { const r = await cardMergeInto(card, sel.value); if (r) { $('#cuScrim').hidden = true; toast(card.name + ' merged into ' + r.to.name + ': ' + r.moved + (r.moved === 1 ? ' entry' : ' entries') + ' moved' + (Math.abs(r.adj) >= 1 ? ', owed kept with one card adjustment' : '') + '.'); } }
+  if (a === 'cu-merge') { const card = cuCard(), sel = $('#cuMergeTo'), to = sel && cardList().find(k => k.id === sel.value); if (!card || !to) return;
+    if (!arm(b, 'cumg' + CU.id, 'Tap again to merge')) { toast(mergeText(card, to, cardMergePlan(card, to, ctx())), '', 3500); return; }
+    try { const r = await cardMergeInto(card, to.id); if (r) { $('#cuScrim').hidden = true; toast(mergeDone(card, r), '', 4500); } }
     catch (e) { toast(e.message || writeErr(e), 'bad'); } return; }
   if (a === 'cu-remove') { const card = cuCard(); if (!card) return;
     const blk = cardRemoveBlock(card, ctx()); if (blk) { cuRmShow(card, blk); return; } // never while it owes, is in credit or has later entries
@@ -6453,10 +6476,9 @@ document.addEventListener('click', async ev => {
   try {
     if (a === 'ck-move') { const to = sel(b.dataset.cid); if (!to) return; const ts = X.txns.filter(t => t.card === b.dataset.cid); await ckMove(ts, to); toast(ts.length + ' moved to ' + cardName(to)); }
     else if (a === 'ck-link') { const to = sel(b.dataset.id), t = X.txns.find(x => x.id === b.dataset.id); if (!to || !t) return; await API.putTxn(Object.assign({}, t, {card: to}), t._doc); impactToast('Payment linked', t, Object.assign({}, t, {card: to}), X); }
-    else if (a === 'ck-merge') { if (!arm(b, 'ckm' + b.dataset.drop, 'Tap again to merge')) return;
-      const ts = X.txns.filter(t => t.card === b.dataset.drop); await ckMove(ts, b.dataset.keep);
-      await ckConfig(cfg => { const k = (cfg.cards || []).find(x => x.id === b.dataset.drop); cfg.cards = (cfg.cards || []).filter(x => x.id !== b.dataset.drop); if (k) cfg.cardsRemoved = (cfg.cardsRemoved || []).concat([{id: k.id, name: k.name}]); });
-      toast('Merged: ' + ts.length + ' moved'); }
+    else if (a === 'ck-merge') { const drop = cardList().find(k => k.id === b.dataset.drop), keep = cardList().find(k => k.id === b.dataset.keep); if (!drop || !keep) return;
+      if (!arm(b, 'ckm' + b.dataset.drop, 'Tap again to merge')) { toast(mergeText(drop, keep, cardMergePlan(drop, keep, X)), '', 3500); return; }
+      const r = await cardMergeInto(drop, keep.id); if (r) toast(mergeDone(drop, r), '', 4500); }
     else if (a === 'ck-catpay') { if (await ckConfig(cfg => { const c = cfg.categories.find(x => x.id === b.dataset.cat); if (c) c.role = 'cardpay'; })) toast('Now a card payment. Link each payment to its card below.'); }
     else if (a === 'ck-incl') { if (await ckConfig(cfg => { const k = (cfg.cards || []).find(x => x.id === b.dataset.card); if (k) k.incl = [...new Set((k.incl || []).concat([b.dataset.id]))]; })) toast('Counted on ' + cardName(b.dataset.card)); }
     else if (a === 'ck-fold') { if (!arm(b, 'ckf' + b.dataset.id, 'Tap again to fold')) return; const to = sel('acct:' + b.dataset.id), id = b.dataset.id; if (!to) return;
