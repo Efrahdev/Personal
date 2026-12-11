@@ -52,6 +52,10 @@ var ENTRY_OPS = {txn: 1, deltxn: 1, nput: 1, ndel: 1, ndelall: 1, nmeta: 1};
 var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, cardName: 7, note: 8, member: 9, tag: 10,
          refund: 11, cat: 12, acct: 13, card: 14, at: 15, saved: 16};
 var CHUNK = 40000; // characters per Config cell
+/* P3.1: this file's version. Every reply carries it as gs (out()), so the app knows when the pasted script is older than
+   it needs and says "paste the new Code.gs". Raise it whenever the app needs something new from the script:
+   1 (Phase 3) the version check itself. */
+var GS_VERSION = 1;
 // The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
@@ -133,6 +137,7 @@ function doPost(e) {
 }
 
 function out(obj) {
+  if (obj && typeof obj === 'object' && obj.gs === undefined) obj.gs = GS_VERSION; // P3.1: every reply, errors too
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 

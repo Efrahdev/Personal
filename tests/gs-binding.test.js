@@ -7,6 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {loadCode} = require('./lib/fakegas');
+// Every reply also says the script's version (gs, P3.1); these checks are about the rest of it.
+const noGs = r => { const o = Object.assign({}, r); delete o.gs; return o; };
 
 const LIVE_APP = 'https://efrahdev.github.io/budget/';
 const TEST_APP = 'https://efrahdev.github.io/new-budget/';
@@ -47,10 +49,10 @@ test('a copy that is not set up answers only setup_needed, and its timed jobs do
     const gas = loadCode({props, tabs: {Users: USERS}, books: {[LIVE_CONTACTS]: CT_BOOK}});
     for (const body of [{emailLink: 'owner@example.com'}, {session: 'livesession'}, {session: 'livesession', ops: [{t: 'pushtest'}]},
       {session: 'livesession', contacts: {cursor: 0, changes: []}}, {revive: 'code'}, {key: 'old-setup-key'}]) {
-      assert.deepEqual(gas.post(body), {ok: false, error: 'setup_needed'}, JSON.stringify(body));
+      assert.deepEqual(noGs(gas.post(body)), {ok: false, error: 'setup_needed'}, JSON.stringify(body));
     }
-    assert.equal(gas.gs.doPost({postData: {contents: 'not json'}}).getContent(), JSON.stringify({ok: false, error: 'setup_needed'}));
-    assert.deepEqual(JSON.parse(gas.get()), {ok: false, error: 'setup_needed'});
+    assert.deepEqual(noGs(JSON.parse(gas.gs.doPost({postData: {contents: 'not json'}}).getContent())), {ok: false, error: 'setup_needed'});
+    assert.deepEqual(noGs(JSON.parse(gas.get())), {ok: false, error: 'setup_needed'});
     gas.gs.remindTick();
     gas.gs.testReminder();
     gas.gs.setupReminders();
@@ -95,7 +97,7 @@ test('setupTestCopy clears every inherited property, copies the notes and binds 
   assert.equal(Object.keys(gas.drive.files).length, n);
   assert.ok(gas.logs[gas.logs.length - 1].startsWith('done'));
   // Emailed links now go to the test copy's app, and the old live session is gone.
-  assert.deepEqual(gas.post({session: 'livesession'}), {ok: false, error: 'signed_out'});
+  assert.deepEqual(noGs(gas.post({session: 'livesession'})), {ok: false, error: 'signed_out'});
   assert.equal(gas.post({emailLink: 'owner@example.com'}).ok, true);
   assert.equal(gas.mail.length, 1);
   assert.ok(gas.mail[0].body.includes(TEST_APP + '#login='));
@@ -177,9 +179,9 @@ test('noteOp never writes to or bins a file outside NOTES_FOLDER_ID', () => {
 
 test('Contacts are off without CONTACTS_SHEET_ID, and a test copy refuses the live one', () => {
   const none = boundCopy();
-  assert.deepEqual(none.post({session: 'tok', contacts: {cursor: 0, changes: []}}), {ok: false, error: 'contacts_off'});
+  assert.deepEqual(noGs(none.post({session: 'tok', contacts: {cursor: 0, changes: []}})), {ok: false, error: 'contacts_off'});
   const liveId = boundCopy({CONTACTS_SHEET_ID: LIVE_CONTACTS});
-  assert.deepEqual(liveId.post({session: 'tok', contacts: {cursor: 0, changes: []}}), {ok: false, error: 'contacts_off'});
+  assert.deepEqual(noGs(liveId.post({session: 'tok', contacts: {cursor: 0, changes: []}})), {ok: false, error: 'contacts_off'});
   liveId.gs.contactsSelfTest();
   assert.deepEqual([none.opened, liveId.opened], [[], []], 'the live contacts spreadsheet was never opened');
   const own = boundCopy({CONTACTS_SHEET_ID: TEST_CONTACTS});
@@ -219,6 +221,6 @@ test('APP_URL falls back to the live address only on a sheet bound by keepThisSh
   live.post({emailLink: 'owner@example.com'});
   assert.ok(live.mail[0].body.includes(LIVE_APP + '#login='));
   const copy = loadCode({tabs: {Users: USERS}, props: {BOUND_SHEET: 'sheet_test_copy', SHEET_MODE: 'test'}});
-  assert.deepEqual(copy.post({emailLink: 'owner@example.com'}), {ok: false, error: 'setup_needed'});
+  assert.deepEqual(noGs(copy.post({emailLink: 'owner@example.com'})), {ok: false, error: 'setup_needed'});
   assert.equal(copy.mail.length, 0);
 });

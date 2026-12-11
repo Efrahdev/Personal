@@ -2727,11 +2727,17 @@ const LS_CONN = NB.bt + 'conn.v1', LS_OUT = NB.bt + 'outbox.v1', LS_CACHE = NB.b
 // sign-in screen (Sync.api, kept with the sign-in), never the live one; with none it sends nothing anywhere.
 const API_URL = NB.live ? NB.liveApi : '';
 const GOOGLE_CLIENT_ID = '';
-const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '' };
+const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '', gs: -1 };
 // The test copy's own script, deployed by the owner on the copied New Budget sheet (11 Dec 2026). Used until another
 // address is saved on the sign-in screen. Never used on /budget/.
 const TEST_API = NB.live ? '' : 'https://script.google.com/macros/s/AKfycbw-U3r5rO4nOZuZ_2sLH2bNVo0wjQ3RaiM2o4_-SuxEdrXm5gquhYwQVzWx-mYFWI4yig/exec';
 function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : ''; }
+/* P3.1: the sheet's script says its version in every reply (gs; an older Code.gs sends none, which counts as 0). The app
+   needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
+   every script understands (gsHas). Sync.gs is -1 until the first reply. */
+const GS_NEED = 1;
+const gsHas = v => Sync.gs >= v;
+const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
 /* ---------- device storage ----------
    localStorage holds only ~5 MB, shared by the sheet copy, unsent changes and (until Nov 2026) every note, and a full
@@ -2814,7 +2820,7 @@ function saveCache() {
   try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
   outboxToIdb();
   memCheck();
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last})); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last, gs: Sync.gs})); } catch (e) { storageFull(); }
 }
 function outboxToIdb() {
   if (!IDB.db) { SAVED.idb = false; return; }
@@ -2868,7 +2874,7 @@ window.addEventListener('storage', e => {
 });
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
-    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; } } catch (e) {}
+    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; Sync.gs = typeof d.gs === 'number' ? d.gs : -1; } } catch (e) {}
   Sync.outbox = loadOutbox();
   stampOps();
 }
@@ -2912,6 +2918,7 @@ async function call(ops, auth = {}) {
     const r = await fetch(url, {method: 'POST', body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal});
     const j = await r.json().catch(() => null);
     if (!j) throw {code: 'bad_reply'};
+    if (j.ok || j.gs !== undefined) Sync.gs = +j.gs || 0; // P3.1: an answer with no version is an older Code.gs
     if (!j.ok) throw {code: j.error || 'failed'};
     return j;
   } catch (e) {
@@ -3172,8 +3179,17 @@ function renderBanner() {
   const n = Sync.outbox.length, waiting = n ? ` ${n} change${n === 1 ? ' is' : 's are'} saved on this phone and will go to Google Sheets when the connection is back.` : '';
   // A failed sync shows at once if the saved copy is already old, else after 5 minutes (one missed sync is not news).
   const old = !Sync.last || Date.now() - Sync.last > 5 * 60000;
+  const owner = !!(Sync.me && Sync.me.role === 'Owner');
   if (state.connErr && signedIn()) h = `<div class="banner warn">${esc(state.connErr)}</div>`;
+  // P3.1: a script that is not set up answers nothing else, so this says what to do instead of "Can't reach".
+  else if (signedIn() && Sync.err === 'setup_needed') h = `<div class="banner warn bsetup"><span><b>The sheet's script isn't set up yet,</b> so nothing reaches Google Sheets.${n ? ` ${n} change${n === 1 ? ' is' : 's are'} saved on this phone and will go once it is.` : ''} ${owner || !Sync.me
+    ? 'In the sheet: <b>Extensions → Apps Script</b>, choose <b>setupTestCopy</b> in the list of functions (<b>keepThisSheet</b> on the live sheet), tap <b>Run</b> and read the log, then try again.'
+    : 'Ask the owner to set it up.'}</span><button class="btn sm" type="button" data-act="sync-now">Try again</button></div>`;
   else if (signedIn() && state.stale && state.config && (old || n)) h = `<div class="banner warn bstale"><span><b>Can't reach Google Sheets.</b> ${Sync.last ? `You're seeing the copy saved on this phone, last updated ${agoText(Sync.last)}. Figures may be out of date.` : 'Figures may be out of date.'}${waiting}</span><button class="btn sm" type="button" data-act="sync-now">Try again</button></div>`;
+  // P3.1: the pasted Code.gs is older than this app needs. Changes still reach the sheet, the older way.
+  if (signedIn() && state.config && gsOld() && !isEntry() && !state.gsLater) h += `<div class="banner warn bgs"><span><b>Paste the new Code.gs.</b> The sheet's script is ${Sync.gs ? 'version ' + Sync.gs : 'an older version'}; this app needs version ${GS_NEED}. Until then some changes are saved the older way, as whole lists. ${owner
+    ? 'In the sheet: <b>Extensions → Apps Script</b> → select everything in Code.gs and paste the new file → <b>Save</b> → <b>Deploy → Manage deployments</b> → pencil → Version: <b>New version</b> → <b>Deploy</b>.'
+    : 'Ask the owner to paste the new Code.gs.'}</span><button class="btn sm" type="button" data-act="gs-later">Later</button></div>`;
   const mem = memOnly();
   if (mem) h += `<div class="banner warn bmem"><b>${mem} change${mem === 1 ? ' is' : 's are'} only in this phone's memory;</b> keep the app open until it syncs. This phone couldn't save ${mem === 1 ? 'it' : 'them'} (its storage may be full).</div>`;
   const un = readUnsent();
@@ -7319,7 +7335,9 @@ function render() {
     gate.hidden = false;
     if (signedIn() && known && isEntry()) { paint(gate, `<h2>Not set up yet</h2><p>The tracker has no categories yet. Ask the owner to set it up, then open this link again.</p>`); return; }
     if (!signedIn()) { if (!holdIfTyping(gate)) renderSignIn(gate); return; }
-    paint(gate, Sync.err && !known
+    paint(gate, Sync.err === 'setup_needed' && !known
+      ? `<h2>The sheet's script isn't set up yet</h2><p>${esc(signInMsg('setup_needed'))}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-act="sync-now">Try again</button><button class="btn" type="button" data-act="disconnect">Sign out</button></div>`
+      : Sync.err && !known
       ? `<h2>Can't reach Google Sheets</h2><p>${esc(state.connErr || 'Check the internet connection, then try again.')}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-act="sync-now">Try again</button><button class="btn" type="button" data-act="disconnect">Sign out</button></div>`
       : !known
       ? `<h2>Opening your tracker</h2><p>Your budget, entries and balances will appear here in a moment.</p>`
@@ -8559,8 +8577,8 @@ function signInMsg(code, email) {
   if (code === 'bad_token') return 'Google sign-in could not be checked. Try again.';
   if (code === 'no_answer' || code === 'bad_reply') return "The sheet's script didn't answer. In Apps Script, open Deploy → Manage deployments → pencil, set Who has access to <b>Anyone</b>, pick New version, and Deploy.";
   if (code === 'offline') return 'This phone is offline. Connect to the internet and try again.';
-  if (code === 'no_script') return 'This test copy has no script address yet. Paste it below, then try again.';
-  if (code === 'setup_needed') return "The sheet's script is not set up yet. In Apps Script, run setupTestCopy() on a test copy (keepThisSheet() on the live sheet), then try again.";
+  if (code === 'no_script') return 'This app has no script address yet. Paste it below, then try again.';
+  if (code === 'setup_needed') return "The sheet's script is not set up yet. In Apps Script, run setupTestCopy() (keepThisSheet() on the live sheet), then try again.";
   return "Couldn't reach the sheet. Check the internet connection, then try again.";
 }
 const LS_EMAIL = NB.bt + 'email.v1';
@@ -8585,6 +8603,7 @@ function saveApi(ev) {
   err.hidden = true;
   if (v === NB.liveApi) { err.textContent = "That is the live app's script. The test copy never uses it: paste the test script's own Web app URL."; err.hidden = false; return; }
   if (!NB.okApi(v)) { err.textContent = 'Paste the Web app URL from Apps Script (Deploy). It starts https://script.google.com/macros/s/ and ends /exec.'; err.hidden = false; return; }
+  if (v !== Sync.api) Sync.gs = -1; // another script: its version is not known yet
   Sync.api = v; Sync.url = apiUrl(); saveConn();
   toast('Script address saved'); render();
   if (signedIn()) flush();
@@ -8707,6 +8726,7 @@ document.addEventListener('submit', ev => {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   if (b.dataset.act === 'sync-now') { Sync.err = ''; render(); flush(); }
+  else if (b.dataset.act === 'gs-later') { state.gsLater = true; renderBanner(); } // until the app is opened again
   else if (b.dataset.act === 'unsent-copy') { const t = unsentText(readUnsent()); navigator.clipboard.writeText(t).then(() => toast('Copied. Paste them somewhere safe.'), () => showCopy('Entries not saved', t)); }
   else if (b.dataset.act === 'unsent-drop') { if (!arm(b, 'unsent-drop', 'Delete them?')) return; writeUnsent([]); renderBanner(); toast('Discarded'); }
   else if (b.dataset.act === 'unsent-save') {
