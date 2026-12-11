@@ -3,7 +3,7 @@
    Node's vm with a fixed "today". Extra names can be loaded into the same sandbox. */
 const X = require('./extract');
 
-const BASE = ['pad', 'ymd', 'parseYmd', 'lastDay', 'clampDay', 'dayOf', 'addDays', 'r2', 'stmtFor', 'stepStmt', 'dueFor', 'dueOf',
+const BASE = ['pad', 'ymd', 'parseYmd', 'lastDay', 'clampDay', 'dayOf', 'addDays', 'r2', 'stmtFor', 'stepStmt', 'dueFor', 'PAID_EPS', 'dueOf',
   'cardList', 'namesDecide', 'isCardPay', 'cardLedger', 'cardOwedAsOf'];
 
 // cm: categories by id. Card payments and card adjustments as the app makes them.

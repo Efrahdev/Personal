@@ -6065,7 +6065,7 @@ function cuBills(card, X) {
   add({key: 'owed', sd: nx, label: 'Total owed now (lands on the next bill)'});
   add({key: nx, sd: nx, label: 'Next bill · Stmt Date ' + fmtDate(nx) + (L.nextSt ? ' · ' + rs(L.nextSt.left) + ' so far' : '')});
   const after = stepStmt(nx, S, 1); add({key: after, sd: after, label: 'Bill after · Stmt Date ' + fmtDate(after)});
-  L.stmts.filter(s => s.closed).slice().reverse().forEach(s => add({key: s.sd, sd: s.sd, label: 'Stmt Date ' + fmtDate(s.sd) + ' · bill ' + rs(s.billed) + ' · ' + (s.billed <= 0.005 ? 'nothing to pay' : s.left > 0.005 ? rs(s.left) + ' left' : 'paid')}));
+  L.stmts.filter(s => s.closed).slice().reverse().forEach(s => add({key: s.sd, sd: s.sd, label: 'Stmt Date ' + fmtDate(s.sd) + ' · bill ' + rs(s.billed) + ' · ' + (s.billed <= 0.005 ? 'nothing to pay' : s.left >= PAID_EPS ? rs(s.left) + ' left' : 'paid')}));
   let sd = L.stmts.length ? L.stmts[0].sd : nx;
   for (let i = 0, n = out.length; i < 36 - n; i++) { sd = stepStmt(sd, S, -1); add({key: sd, sd, label: 'Stmt Date ' + fmtDate(sd) + ' · nothing on it'}); }
   return {L, list: out};
@@ -6432,6 +6432,8 @@ function cardInfo(t, X) {
   if (isCardPay(t.cat, X.cm)) return 'Paid to ' + c.name;
   return c.name + ' · Stmt Date ' + fmtDM(stmtFor(t.date, dayOf(c.stmtDay, 1)));
 }
+// A bill is paid once less than ₹1 of it is left (P2.13): the card, its status, the reminders and Overview all use this.
+const PAID_EPS = 1;
 const dueOf = (card, sd) => card && +card.dueDay ? dueFor(sd, dayOf(card.dueDay, 1)) : addDays(sd, 20);
 function cardLedger(card, X) {
   const S = dayOf(card.stmtDay, 1), D = +card.dueDay ? dayOf(card.dueDay, 1) : null, today = todayStr();
@@ -6470,14 +6472,14 @@ function cardLedger(card, X) {
   stmts.forEach(s => {
     if (s.billed > 0) cumDue += s.billed; else cumCredit += -s.billed;
     const paidBy = pays.filter(p => p.date <= s.due).reduce((a, p) => a + p.v, 0) + cumCredit;
-    s.onTime = paidBy + 0.005 >= cumDue;
+    s.onTime = paidBy + PAID_EPS > cumDue;
   });
   const closed = stmts.filter(s => s.closed), open = stmts.filter(s => !s.closed);
   const nextSt = open[0] || null, later = open.slice(1);
   return {card, S, D, stmts, closed, nextSt, later, charges, pays, before, sd0, openB, openU, openDate,
     laterAmt: r2(later.reduce((a, s) => a + s.left, 0)),
-    dueNow: r2(closed.reduce((a, s) => a + s.left, 0)),
-    unpaid: closed.filter(s => s.left > 0.005),
+    dueNow: r2(closed.filter(s => s.left >= PAID_EPS).reduce((a, s) => a + s.left, 0)),
+    unpaid: closed.filter(s => s.left >= PAID_EPS),
     credit: pool, owed: r2(stmts.reduce((a, s) => a + s.left, 0) - pool)};
 }
 function cardOwedAsOf(L, d) {
@@ -6491,7 +6493,7 @@ function cardOwedAsOf(L, d) {
 function stStatus(s) {
   if (!s.closed) return {t: 'Stmt Date ' + fmtDM(s.sd), c: ''};
   if (s.billed <= 0) return {t: 'Nothing to pay', c: 'good'};
-  if (s.left <= 0.005) return s.onTime ? {t: 'Paid', c: 'good'} : {t: 'Paid late', c: 'warn'};
+  if (s.left < PAID_EPS) return s.onTime ? {t: 'Paid', c: 'good'} : {t: 'Paid late', c: 'warn'};
   const days = dayDiff(parseYmd(todayStr()), parseYmd(s.due));
   if (days < 0) return {t: 'Overdue by ' + (-days) + (days === -1 ? ' day' : ' days'), c: 'bad'};
   if (days === 0) return {t: 'Due today', c: 'bad'};
@@ -8886,7 +8888,7 @@ const remAt = ms => fmtDM(ymd(new Date(ms))) + ', ' + fmtTime(ms);
 // Card bills that are billed and not fully paid, from the same ledger as Card bills and Overview.
 function remCards(X) {
   return cardList().flatMap(k => { const L = cardLedger(k, X);
-    return L.unpaid.filter(s => s.left > 0.5).map(s => ({id: 'card:' + k.id + ':' + s.sd, kind: 'card', title: k.name + ' bill', due: s.due, amount: Math.round(s.left), card: k.id})); });
+    return L.unpaid.map(s => ({id: 'card:' + k.id + ':' + s.sd, kind: 'card', title: k.name + ' bill', due: s.due, amount: r2(s.left), card: k.id})); }); // the exact rest, paise too (P2.13)
 }
 function remAll(X) { const R = remState(); return R.items.concat(X ? remCards(X) : R.auto); }
 // Not done or dismissed, and not long past. Each carries its key, end-of-day time and hours left.
@@ -8991,7 +8993,7 @@ function remPay(key) {
     $('#eNote').value = p.note || r.title; $('#eMember').value = p.member || ''; $('#eTag').value = p.tag || '';
     $('#eMore').open = !!(p.member || p.tag);
   } else $('#eNote').value = r.title;
-  if (+r.amount > 0) $('#eAmt').value = String(Math.round(r.amount));
+  if (+r.amount > 0) $('#eAmt').value = String(r2(+r.amount)); // exact, so paying it clears the bill (P2.13)
   // A repeating bill (Remind me in N days) is set up again for next time; untick it to stop.
   if (r.kind === 'entry' && r.every) remFill({on: true, when: String(r.every), tag: r.tag || ''});
   renderPay(); showCalc();
