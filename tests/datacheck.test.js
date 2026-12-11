@@ -13,7 +13,7 @@ const ms = s => Date.parse(s + '+05:30');
 const spend = (id, date, amount, extra) => Object.assign({id, date, amount, cat: 'groc', card: 'c1', acct: '', tag: '', at: ms('2026-12-01T09:00:00')}, extra);
 const adj = (id, date, amount) => ({id, date, amount, cat: 'cardadj', card: 'c1', acct: '', tag: 'Adjustment', note: 'Owed now', at: ms('2026-10-01T09:00:00')});
 const NAMES = ['INR', 'rs', 'MON', 'fmtDay', 'fmtDate', 'fmtDM', 'esc', 'byDateDesc', 'INV_CLASSES', 'INV_PFX', 'cnorm', 'nkey', 'isLiveAcct', 'isInvest', 'cardName',
-  'cardFixUnused', 'cardCheck', 'guessedLinks', 'GS_NEED', 'gsOld', 'DC_OLD_STMTS', 'stmtsSince', 'dcBaseItems', 'dcGoneItems', 'dcRoleList', 'dcAdjItems', 'dcPhone',
+  'cardFixUnused', 'cardCheck', 'guessedLinks', 'vaultBankIds', 'bankLinks', 'GS_NEED', 'gsOld', 'DC_OLD_STMTS', 'stmtsSince', 'dcBaseItems', 'dcGoneItems', 'dcRoleList', 'dcAdjItems', 'dcPhone',
   'dataCheck', 'DC_ROLE', 'dcFailText', 'dcSec', 'dcItem', 'dcGoneHtml', 'dcRolesHtml', 'dcAdjHtml', 'dcLinksHtml', 'dcPhoneHtml', 'dcCardsHtml'];
 const ACCTS = [{id: 'b1', name: 'HDFC Savings', cls: 'Bank'}, {id: 'cash', name: 'Cash', cls: 'Cash'}];
 const CATS = Object.values(CM).concat([{id: 'atm', name: 'ATM', type: 'Transfer', role: 'atm'}, {id: 'move', name: 'Move money', type: 'Transfer'}]);

@@ -329,6 +329,7 @@ a.hint{color:var(--accent);font-weight:600}
   box-shadow:inset 0 0 0 1px var(--rule);transition:background .2s,box-shadow .2s}
 .tbox::-webkit-scrollbar{display:none}
 .tbox:empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
+.tbox.ro{opacity:.72;pointer-events:none}
 .tbox:focus{outline:none;background:var(--sheet);box-shadow:0 0 0 2px var(--accent),0 0 0 6px var(--accent-soft)}
 .tbox.amount-in{min-height:64px;line-height:44px}
 .tbox.mini{min-height:42px;padding:9px 13px;font-size:calc(15.5px*var(--fs,1))}
@@ -1095,6 +1096,7 @@ html.kb .calcb{height:38px}
 #entryForm .sheet-actions.entryfoot .btn.primary{background:linear-gradient(175deg,var(--btn-a),var(--btn-b));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
 @media (max-width:360px){#entryForm .sheet-actions.entryfoot .btn{font-size:calc(14px*var(--fs,1));padding:0 4px}#entryForm .chipb{font-size:calc(13px*var(--fs,1))}}
 #ePayHint{color:var(--ink-2);line-height:1.45}
+#ePayHint.nomove{color:var(--bad-ink);font-weight:600}
 .emore summary{cursor:pointer;font-size:calc(14.5px*var(--fs,1));font-weight:600;color:var(--accent);list-style:none;display:inline-flex;align-items:center;gap:8px;padding:4px 0}
 .emore summary::-webkit-details-marker{display:none}
 .emore summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--ease)}
@@ -2448,6 +2450,7 @@ body[data-view="contacts"] main{padding:0}
         <label class="f"><span class="fl2">Pay By</span><select id="cuDd" data-cc="dueDay"></select></label>
         <label class="f cu-wide"><span class="fl2">Limit ₹</span><input id="cuLim" type="text" inputmode="numeric" data-cc="limit" placeholder="—"></label>
       </div>
+      <p class="hint" id="cuVaultNote" hidden style="margin:6px 0 0"></p>
       <div id="cuBase" class="cu-base"></div>
       <p class="hint" style="margin:6px 0 0">Starting figures, used only while the card has no baseline: what you owed when you started tracking. Leave at 0 if every past spend is an entry. Entries dated before the As of day are treated as inside these figures; adjustments made here always count.</p>
       <div class="kgrid cu-conf">
@@ -6419,8 +6422,14 @@ function cuPreview() {
 // Card settings (moved here from Setup): the card's own fields in config.cards.
 const cuDays = (v, blank) => (blank ? `<option value=""${+v ? '' : ' selected'}>${blank}</option>` : '') + Array.from({length: 31}, (_, n) => `<option value="${n + 1}"${+v === n + 1 ? ' selected' : ''}>${ordinal(n + 1)}</option>`).join('');
 const cuAmtTxt = v => +v ? INR.format(Math.round(+v)) : '';
+// Item 1: a card from the Vault takes its name and Stmt Date from its Vault row only (vaultCardSync); here they are shown, not edited.
+const cardFromVault = card => !!card && card.src === 'vault';
 function cuConfFill(card) {
   $('#cuName').value = card.name || ''; paint($('#cuSd'), cuDays(card.stmtDay || 1)); paint($('#cuDd'), cuDays(card.dueDay, 'About 20 days later'));
+  const fv = cardFromVault(card), nb = $('#cuName'), note = $('#cuVaultNote'), owner = !!(Sync.me && Sync.me.role === 'Owner');
+  $('#cuSd').disabled = fv; nb.setAttribute('contenteditable', fv ? 'false' : 'true'); nb.setAttribute('aria-readonly', String(fv)); nb.classList.toggle('ro', fv);
+  if (note) { note.hidden = !fv; paint(note, fv ? 'Name and Stmt Date come from this card’s row in the Vault, so they are changed there and nowhere else.' + (card.stmtAsk ? ' The Vault says Stmt Date ' + esc(ordinal(+card.vStmt)) + ': Data check asks which day is right.' : '')
+    + (owner ? ' <button class="btn ghost sm" type="button" data-act="cu-vault" data-id="' + esc(card.id) + '">Change in the Vault</button>' : ' Ask the owner to change them in the Vault.') : ''); }
   $('#cuLim').value = cuAmtTxt(card.limit); $('#cuOb').value = cuAmtTxt(card.openBilled); $('#cuOu').value = cuAmtTxt(card.openUnbilled); $('#cuOd').value = card.openDate || '';
   cuConfPv(); cuBaseFill(card);
 }
@@ -6437,8 +6446,8 @@ function cuBaseFill(card) {
     ${all.length ? `<div class="list adjlist" style="margin-top:8px">${all.map(row).join('')}</div>` : ''}`);
 }
 function cuConfRead() {
-  const n = v => Math.max(0, Math.round(parseSigned(String(v || '')) || 0));
-  return {name: String($('#cuName').value || '').trim(), stmtDay: Math.min(31, Math.max(1, +$('#cuSd').value || 1)), dueDay: +$('#cuDd').value > 0 ? +$('#cuDd').value : null,
+  const n = v => Math.max(0, Math.round(parseSigned(String(v || '')) || 0)), card = cuCard(), fv = cardFromVault(card);
+  return {name: fv ? card.name : String($('#cuName').value || '').trim(), stmtDay: fv ? +card.stmtDay || 1 : Math.min(31, Math.max(1, +$('#cuSd').value || 1)), dueDay: +$('#cuDd').value > 0 ? +$('#cuDd').value : null,
     limit: n($('#cuLim').value) || null, openBilled: n($('#cuOb').value), openUnbilled: n($('#cuOu').value), openDate: /^\d{4}-\d{2}-\d{2}$/.test($('#cuOd').value || '') ? $('#cuOd').value : ''};
 }
 function cuConfPv() { const card = cuCard(); if (card) $('#cuConfPv').textContent = cardOpenPreview(Object.assign({}, card, cuConfRead())); }
@@ -6519,6 +6528,8 @@ document.addEventListener('click', async ev => {
   const a = b.dataset.act;
   if (a === 'card-upd') { closeWhy(); openCardUpd(b.dataset.id, b.dataset.tab, b.dataset.key); return; }
   if (a === 'close-cu') { $('#cuScrim').hidden = true; return; }
+  if (a === 'cu-vault') { const id = b.dataset.id; $('#cuScrim').hidden = true; location.hash = '#vault'; // item 1: name and Stmt Date live in the Vault row
+    setTimeout(() => { if (V.key && (V.rows || []).some(r => r.id === id)) vEditRow('cards', id); else toast('Open this card in the Vault’s Credit cards to change it.'); }, 450); return; }
   if (a === 'cu-tab') { CU.tab = b.dataset.v; $('#cuErr').hidden = true; cuFill(false); return; }
   if (a === 'cu-mode') { const was = CU.mode; CU.mode = b.dataset.v; if (was !== CU.mode) $('#cuAmt').value = ''; cuFill(CU.mode === 'set'); return; }
   if (a === 'cu-del') { if (!arm(b, 'cu' + b.dataset.id, '✓')) return;
@@ -6731,9 +6742,10 @@ function dcPhone() {
 function dataCheck(X) {
   if (X._dc) return X._dc;
   const cfg = state.config, ok = new Set(cfg.checkOk || []), today = todayStr();
-  const r = {card: cardCheck(X), base: dcBaseItems(X, ok, today), gone: dcGoneItems(X), roles: dcRoleList(cfg, ok), adj: dcAdjItems(X, ok, today), links: guessedLinks(cfg), phone: dcPhone()};
-  r.cardN = r.card.length + r.base.length + r.adj.length;
-  r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.phone.n;
+  const r = {card: cardCheck(X), base: dcBaseItems(X, ok, today), gone: dcGoneItems(X), roles: dcRoleList(cfg, ok), adj: dcAdjItems(X, ok, today), links: guessedLinks(cfg), phone: dcPhone(),
+    nolink: bankLinks(cfg).filter(b => !b.acct || b.dup), vstmt: cardList().filter(k => k.src === 'vault' && k.stmtAsk && +k.vStmt > 0)};
+  r.cardN = r.card.length + r.base.length + r.adj.length + r.vstmt.length;
+  r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.nolink.length + r.phone.n;
   return (X._dc = dataCheck.last = r);
 }
 const DC_ROLE = {cardpay: 'Card bill payment', atm: 'ATM cash (bank to cash in hand)', invest: 'Investment', '': 'Other transfer'};
@@ -6772,6 +6784,23 @@ function dcLinksHtml(r) {
       `<button class="btn sm" type="button" data-act="dc-link-ok" data-id="${esc(x.a.id)}">Right</button><a class="btn ghost sm" href="#setup" data-act="dc-setup" data-k="accts">Change</a>`)).join('')}
       ${r.links.length > 1 ? `<div class="ck-f"><button class="btn sm primary" type="button" data-act="dc-link-ok" data-id="">All correct</button></div>` : ''}</div>`);
 }
+// Item 1: a Bank button whose entries move no Wealth account (or move two): link it, or give it a Wealth account of its own.
+function dcNoLinkHtml(r) {
+  if (!r.nolink.length) return '';
+  const banks = state.config.accounts.filter(a => !a.pay && a.cls === 'Bank');
+  return dcSec('Bank buttons that move no balance', 'Each Bank button on Add entry should move one Wealth account. Entries paid with these move nothing until you link them. An account you don’t count in net worth can be a Wealth account with Counted off.',
+    `<div class="ck">${r.nolink.map(b => dcItem('Vault ' + b.label + (b.dup ? ' → ' + b.dup.map(a => a.name).join(' and ') : ''),
+      b.dup ? 'Linked to two Wealth accounts; entries move only ' + b.dup[0].name + '. Pick the one.' : b.solo ? 'Set to “Not in Wealth” before, so entries paid with it move no balance.' : 'Not linked to a Wealth account, so entries paid with it move no balance.',
+      `<select data-ck="${esc('nolink:' + b.v)}" aria-label="Account for ${esc(b.label)}">${banks.map(a => `<option value="${esc(a.id)}"${b.acct && a.id === b.acct.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="${NEW_ACCT}"${banks.length ? '' : ' selected'}>New Wealth account for it</option></select><button class="btn sm" type="button" data-act="dc-nolink" data-v="${esc(b.v)}">Link</button>`)).join('')}</div>`);
+}
+// Item 1: a card's Stmt Date that differed from its Vault row when the card first followed the Vault. The bills move with it.
+function dcStmtHtml(r) {
+  if (!r.vstmt.length) return '';
+  const owner = !!(Sync.me && Sync.me.role === 'Owner');
+  return dcSec('Stmt Dates that differ from the Vault', 'A card’s name and Stmt Date now come from its row in the Vault. These cards use a different Stmt Date from the Vault’s. Which day is right? The bills move with it.',
+    `<div class="ck">${r.vstmt.map(k => dcItem(k.name + ': the card uses the ' + ordinal(+k.stmtDay) + ', the Vault says the ' + ordinal(+k.vStmt), 'Check the day on a statement.',
+      owner ? `<button class="btn sm" type="button" data-act="dc-stmt" data-id="${esc(k.id)}" data-use="vault">Use the ${esc(ordinal(+k.vStmt))}</button><button class="btn ghost sm" type="button" data-act="dc-stmt" data-id="${esc(k.id)}" data-use="card">Keep the ${esc(ordinal(+k.stmtDay))} (put it in the Vault)</button>` : 'The owner can settle this.')).join('')}</div>`);
+}
 function dcPhoneHtml(p) {
   const owner = !!(Sync.me && Sync.me.role === 'Owner'), rows = [];
   rows.push(dcItem(p.out ? p.out + (p.out === 1 ? ' change' : ' changes') + ' not sent yet' : 'Every change is sent',
@@ -6789,7 +6818,7 @@ function renderCheck(X) {
   const r = dataCheck(X);
   paint(el, `<a class="hint" href="#setup">‹ Setup</a>
     <section class="card ck-wrap dchead"><div class="sec-h"><h2>Data check</h2><span class="hint">${r.n ? r.n + (r.n === 1 ? ' thing needs' : ' things need') + ' a look. Each fix is a tap you choose.' : 'Nothing needs a tap. Card baselines and this phone’s state are below.'}</span></div></section>
-    ${checkHtml(X)}${cbHtml(X)}${dcAdjHtml(r)}${dcGoneHtml(r)}${dcRolesHtml(r)}${dcLinksHtml(r)}${dcPhoneHtml(r.phone)}`);
+    ${checkHtml(X)}${dcStmtHtml(r)}${cbHtml(X)}${dcAdjHtml(r)}${dcGoneHtml(r)}${dcRolesHtml(r)}${dcNoLinkHtml(r)}${dcLinksHtml(r)}${dcPhoneHtml(r.phone)}`);
 }
 // The link on Card bills: Card check, baselines and adjustments dated after today now live in Data check.
 function dcCardsHtml(X) {
@@ -6822,6 +6851,15 @@ document.addEventListener('click', async ev => {
         toast('“' + c0.name + '” is now an other transfer'); }
     else if (a === 'dc-link-ok') { const id = b.dataset.id;
       if (await ckConfig(cfg => cfg.accounts.forEach(x => { if (!id || x.id === id) delete x.vaultGuess; }))) toast(id ? 'Link confirmed' : 'All links confirmed'); }
+    else if (a === 'dc-nolink') { const v = b.dataset.v, s = document.querySelector(`select[data-ck="${CSS.escape('nolink:' + v)}"]`), to = s && s.value; if (!to) return;
+      if (await ckConfig(cfg => linkVaultBank(cfg, v, to))) toast(to === NEW_ACCT ? 'New Wealth account made and linked. Record its balance in Wealth so entries move it.' : 'Linked'); }
+    else if (a === 'dc-stmt') { const k0 = cardList().find(k => k.id === b.dataset.id); if (!k0) return;
+      if (b.dataset.use === 'vault') { if (await ckConfig(cfg => { const k = cfg.cards.find(x => x.id === k0.id); if (k) { k.stmtDay = +k.vStmt; delete k.stmtAsk; } })) toast(k0.name + ': Stmt Date ' + ordinal(+k0.vStmt)); }
+      else { const r0 = V.key && (V.rows || []).find(x => x.id === k0.id && x.t === 'cards');
+        if (!r0) { toast('Open the Vault once on this phone, then try again.', 'bad'); return; }
+        const c = r0.c.slice(); while (c.length < 6) c.push(''); c[5] = String(+k0.stmtDay);
+        await vQueue([{t: 'vput', id: r0.id, data: await vSeal(V.key, r0.id, {t: r0.t, c, at: Date.now(), L: r0.L || vLayout('cards'), rem: r0.rem})}]);
+        if (await ckConfig(cfg => { const k = cfg.cards.find(x => x.id === k0.id); if (k) { k.vStmt = +k.stmtDay; delete k.stmtAsk; } })) toast(k0.name + ': Stmt Date ' + ordinal(+k0.stmtDay) + ', now in the Vault too'); } }
   } catch (e) { toast(writeErr(e), 'bad'); }
   render();
 });
@@ -6846,7 +6884,12 @@ function vaultBankLabel(cfg, v) {
   return (stand && stand.name) || (mine && mine.vaultName) || fromVault || (mine && mine.name) || 'Vault bank';
 }
 function linkVaultBank(cfg, v, targetId) {
-  const label = vaultBankLabel(cfg, v), target = targetId ? cfg.accounts.find(x => x.id === targetId && !x.pay) : null;
+  const label = vaultBankLabel(cfg, v);
+  if (targetId === NEW_ACCT) { // item 1: a Wealth account of its own (kind Bank), so the button moves a balance
+    const a = {id: newId(), name: cfg.accounts.some(x => !x.pay && nkey(x.name) === nkey(label)) ? label + ' (Vault)' : label, owner: '', cls: 'Bank', liquid: true, counted: true, matures: ''};
+    cfg.accounts.push(a); targetId = a.id;
+  }
+  const target = targetId ? cfg.accounts.find(x => x.id === targetId && !x.pay) : null;
   if (target && target.vault && target.vault !== v) linkVaultBank(cfg, target.vault, ''); // one Vault bank per Wealth account
   const oldMine = cfg.accounts.find(x => x.vault === v && !x.pay);
   let stand = cfg.accounts.find(x => x.pay && x.vault === v);
@@ -6861,14 +6904,36 @@ function linkVaultBank(cfg, v, targetId) {
 }
 // P3.7: links syncPayMethods guessed from the names, not yet confirmed (Data check asks once; picking one here confirms it).
 const guessedLinks = cfg => ((cfg && cfg.accounts) || []).filter(a => a && !a.pay && a.vault && a.vaultGuess).map(a => ({a, label: a.vaultName || vaultBankLabel(cfg, a.vault)}));
+const NEW_ACCT = '__new';
+/* Item 1: each Vault bank (a Bank button on Add entry) and the one Wealth account its entries move, as the resolver
+   (acctResolver) sees it: the account linked to the Vault row, else the account its stand-in points at. acct is null when
+   the button moves no balance (not linked, or set to "Not in Wealth" before); dup lists two accounts linked to one bank. */
+function bankLinks(cfg) {
+  const am = {}; ((cfg && cfg.accounts) || []).forEach(a => { am[a.id] = a; });
+  return vaultBankIds(cfg).map(v => {
+    const mine = cfg.accounts.filter(a => !a.pay && a.vault === v), stand = cfg.accounts.find(a => a.pay && a.vault === v);
+    const into = stand && stand.into && am[stand.into] && !am[stand.into].pay ? am[stand.into] : null;
+    return {v, label: vaultBankLabel(cfg, v), acct: mine[0] || into || null, stand: stand || null, guess: !!(mine[0] && mine[0].vaultGuess), dup: mine.length > 1 ? mine : null, solo: !!(stand && stand.solo)};
+  });
+}
+// Item 1: why an entry paid from this account (a Bank button, after the resolver) can move no balance, or '' if it does.
+function bankNoMove(X, id) {
+  const a = id && X.am[id];
+  if (!a || a.pay) return 'unlinked';
+  if (!isLiveAcct(a)) return a.cls === 'Bank' || a.cls === 'Cash' ? '' : 'kind';
+  return X.latest[id] ? '' : 'nobal';
+}
 function payLinkHtml(d) {
   const vs = vaultBankIds(d); if (!vs.length) return '';
   const banks = d.accounts.filter(a => !a.pay && a.cls === 'Bank'), g = guessedLinks(d).length;
   return `<div class="plink"><div class="pl-h">Bank buttons on Add entry</div><p class="hint">An entry paid with a button moves the balance of the account you pick here.${g ? ` ${g === 1 ? 'One link was' : g + ' links were'} guessed from the names (marked “guessed”): check ${g === 1 ? 'it' : 'them'}.` : ''}</p>
     ${g ? `<div><button class="btn sm" type="button" data-act="pl-allok">All correct</button></div>` : ''}
-    ${vs.map(v => { const mine = d.accounts.find(x => !x.pay && x.vault === v), cur = (mine || {}).id || '';
-      return `<label class="plrow"><span class="pl-n">${esc(vaultBankLabel(d, v))}${mine && mine.vaultGuess ? ' <small class="muted">guessed</small>' : ''}</span><select class="pl-sel" data-pl="${esc(v)}" aria-label="Account moved by ${esc(vaultBankLabel(d, v))}">
-        <option value=""${cur ? '' : ' selected'}>Not in Wealth</option>${banks.map(a => `<option value="${esc(a.id)}"${a.id === cur ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`; }).join('')}</div>`;
+    ${vs.map(v => { const mine = d.accounts.find(x => !x.pay && x.vault === v), st = d.accounts.find(x => x.pay && x.vault === v),
+        cur = (mine || {}).id || (st && st.into && d.accounts.some(x => x.id === st.into && !x.pay) ? st.into : '');
+      // Item 1: every Bank button moves one Wealth account. "Not in Wealth" is no longer offered: an account you don't
+      // count can be a Wealth account with Counted off. One left unlinked from before shows as such until you pick.
+      return `<label class="plrow"><span class="pl-n">${esc(vaultBankLabel(d, v))}${mine && mine.vaultGuess ? ' <small class="muted">guessed</small>' : ''}${cur ? '' : ' <small class="muted">moves no balance</small>'}</span><select class="pl-sel" data-pl="${esc(v)}" aria-label="Account moved by ${esc(vaultBankLabel(d, v))}">
+        ${cur ? '' : '<option value="" selected disabled>Not linked: pick an account</option>'}${banks.map(a => `<option value="${esc(a.id)}"${a.id === cur ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="${NEW_ACCT}">New Wealth account for it</option></select></label>`; }).join('')}</div>`;
 }
 
 /* ---------- credit cards ----------
@@ -6921,7 +6986,8 @@ function ensureInvestCat() {
    config.migrations so it never runs twice. Each one copies today's behaviour exactly. Returns the changed copy, or null.
    - roles (P2.1): every Transfer category without a role that today's name rule treats as a card payment gets
      role cardpay; one that it treats as ATM cash gets role atm. After this only roles and ids decide (namesDecide).
-   - budgetHist (P2.9): today's budgets are frozen as the first budget version, used by every month so far. */
+   - budgetHist (P2.9): today's budgets are frozen as the first budget version, used by every month so far.
+   - linkAsk (item 1): every Wealth account linked to a Vault bank is marked to confirm once in Data check. */
 function migrateConfig(cfg) {
   if (!cfg || !Array.isArray(cfg.categories)) return null;
   const done = cfg.migrations || {}; let out = null;
@@ -6939,6 +7005,11 @@ function migrateConfig(cfg) {
     const c2 = w();
     (c2.accounts || []).forEach(a => { if (a && !a.pay && a.vault && !a.vaultGuess && nkey(a.name) !== nkey(a.vaultName || '')) a.vaultGuess = true; });
     c2.migrations = Object.assign({}, c2.migrations, {guess: Date.now()});
+  }
+  if (!done.linkAsk) { // item 1: every link to a Vault bank is confirmed once, also those made from the very same name
+    const c2 = w();
+    (c2.accounts || []).forEach(a => { if (a && !a.pay && a.vault) a.vaultGuess = true; });
+    c2.migrations = Object.assign({}, c2.migrations, {linkAsk: Date.now()});
   }
   if (!done.budgetHist) { // P2.9: today's budgets become the version every month so far uses, so no month changes now
     const c2 = w();
@@ -7579,7 +7650,9 @@ function renderPay() {
     const S = dayOf(card.stmtDay, 1), sd = stmtFor(date, S);
     h = 'Stmt Date ' + fmtDate(sd) + ' · Pay By ' + fmtDate(dueOf(card, sd)) + '.';
   }
-  $('#ePayHint').textContent = h; $('#ePayHint').hidden = !h;
+  // Item 1: a bank that can move no balance is said in red, and Save asks once more (saveEntry).
+  const nm = !isEntry() && (payMode === 'bank' || pay || inv) && payAcct ? bankNoMove(X, X.res(payAcct)) : '';
+  $('#ePayHint').textContent = h; $('#ePayHint').hidden = !h; $('#ePayHint').classList.toggle('nomove', !!nm);
   $('#eRefundLbl').textContent = ty === 'Transfer' && !pay && !inv ? 'Money coming in (e.g. a loan repaid to you), not going out' : 'This is a refund (reduces spending in its category)';
   pc.scrollLeft = keep; chipsShow(pc); chipsShow($('#ePayCardChips')); chipsShow($('#eInvChips'));
 }
@@ -7589,10 +7662,10 @@ function acctHint(X, id, label) {
   const a = X.am[id];
   if (!a) return id === 'cash' ? 'Cash in hand is not tracked: add an account of kind Cash in Setup → Accounts.' : '';
   const name = label || a.name;
-  if (a.pay) return a.name + ' is not linked to a Wealth account, so no balance will move. Link it in Setup → Accounts.';
+  if (a.pay) return a.name + ' is not linked to a Wealth account, so this entry moves no balance. Link it in More → Data check.';
   if (!isLiveAcct(a)) return '';
   const L = X.latest[id];
-  return L ? name + ' now: ' + rs(L.v) : name + ': no balance recorded yet. Record one in Wealth so entries move it.';
+  return L ? name + ' now: ' + rs(L.v) : name + ' has no balance recorded yet, so this entry moves no balance. Record one in Wealth first.';
 }
 function updCardHint() { renderPay(); }
 function setPay(mode) { payMode = mode; if (mode === 'cash') { payCard = ''; } renderPay(); }
@@ -7933,6 +8006,14 @@ async function saveEntry(again) {
   else if (payMode === 'bank') { if (!payAcct) return fail("Choose the bank account (add accounts in the vault's Savings accounts)."); acct = payAcct; }
   else if (payMode === 'card') { if (!payCard) return fail("Choose the card (add cards in the vault's Credit cards)."); card = payCard; }
   else { acct = editing ? editing.acct || '' : ''; card = editing ? editing.card || '' : ''; }
+  // Item 1: an entry from a bank that can move no balance (not linked to a Wealth account, or no balance recorded) is
+  // saved only on a second tap, after the warning in red under Paid with. Entry links don't see balances, so not asked.
+  const nm = !isEntry() && acct && acct !== 'cash' ? bankNoMove(X, X.res(acct)) : '';
+  if (nm && !(editing && editing.acct === acct)) {
+    const btn = again ? $('#eAgain') : $('#eSave');
+    if (!arm(btn, 'nomove:' + acct, 'Save anyway')) return fail(nm === 'unlinked' ? 'This bank is not linked to a Wealth account, so no balance will move. Link it in More → Data check, or tap Save anyway.'
+      : nm === 'nobal' ? 'This account has no balance recorded yet, so no balance will move. Record one in Wealth, or tap Save anyway.' : 'This account’s balance does not move with entries. Tap Save anyway to save it.');
+  }
   const t = {id: editing ? editing.id : newId(), date, amount: amt, cat, acct, card, note: $('#eNote').value.trim(),
     member: $('#eMember').value.trim(), tag: $('#eTag').value.trim(), at: editing ? (editing.at || 1) : Date.now(), refund: inv ? false : refund}; // an old entry with no Created at stays old when edited
   if (invTo) t.inv = invTo;
@@ -8370,30 +8451,58 @@ function vaultPayLists() {
   const banks = label(V.rows.filter(r => r.t === 'banks' && String(r.c[0] || '').trim()).sort(byName), r => String(r.c[0]).trim(), r => r.c[2] || r.c[1]);
   return {cards, banks};
 }
+/* Item 1 (Dec 2026): one place for a card's name and Stmt Date. A card that has a row in the Vault's Credit cards (src
+   'vault') takes both from that row; Card settings shows them but does not edit them, so the two can't drift. Each time
+   the Vault is read on the Owner's phone the card follows it: the name always, the Stmt Date whenever the Vault's day
+   changes (vStmt = the Vault's day last seen, 0 when it has none). Once, for a card from before this (no vStmt yet), a
+   Stmt Date that differs from the Vault's is left as it is and marked stmtAsk: Data check asks which day is right,
+   because the bills move with it. A card whose Vault row is gone keeps its figures and is edited in Card settings.
+   Returns what changed, for the message. */
+function vaultCardSync(cfg, cards, complete) {
+  const out = {renamed: [], moved: []}, byId = {}; cards.forEach(x => { byId[x.r.id] = x; });
+  const known = new Set((cfg.cards || []).map(k => k.id).concat((cfg.cardsRemoved || []).map(k => k.id)));
+  (cfg.cards || []).forEach(k => {
+    const v = byId[k.id];
+    if (!v) { if (complete && k.src === 'vault') { delete k.src; delete k.vStmt; delete k.stmtAsk; } return; }
+    k.src = 'vault';
+    if (k.name !== v.label) { out.renamed.push({id: k.id, from: k.name, to: v.label}); k.name = v.label; }
+    const vd = parseStmtDay(v.r.c[5]);
+    if (k.vStmt === undefined) { k.vStmt = vd; if (vd && vd !== +k.stmtDay) k.stmtAsk = true; }
+    else if (vd !== +k.vStmt) {
+      k.vStmt = vd;
+      if (vd) { if (vd !== +k.stmtDay) out.moved.push({id: k.id, name: k.name, from: +k.stmtDay, to: vd}); k.stmtDay = vd; delete k.stmtAsk; }
+    }
+  });
+  cards.filter(({r}) => !known.has(r.id)).forEach(({r, label}) => { const vd = parseStmtDay(r.c[5]);
+    (cfg.cards = cfg.cards || []).push({id: r.id, name: label, stmtDay: vd || 1, dueDay: null, src: 'vault', vStmt: vd}); });
+  return out;
+}
 function syncPayMethods() {
   if (!state.config || state.dirty || !isOpenMode() || !V.key || !(Sync.me && Sync.me.role === 'Owner')) return;
   const {cards, banks} = vaultPayLists(), cfg = clone(state.config), before = JSON.stringify([cfg.cards || [], cfg.accounts, cfg.payBanks || []]);
-  const oldCards = cfg.cards || [], known = new Set(oldCards.map(k => k.id).concat((cfg.cardsRemoved || []).map(k => k.id)));
-  cfg.cards = oldCards.concat(cards.filter(({r}) => !known.has(r.id)).map(({r, label}) => ({id: r.id, name: label, stmtDay: parseStmtDay(r.c[5]) || 1, dueDay: null, src: 'vault'})));
+  const cs = vaultCardSync(cfg, cards, !(V.rows || []).some(r => r.t === 'broken'));
   const used = new Set(state.txnsAcctIds || []);
   Object.values(state.cycles || {}).forEach(doc => Object.values((doc && doc.txns) || {}).forEach(t => { if (t && t.acct) used.add(t.acct); }));
   const ids = new Set(banks.map(b => b.r.id));
   cfg.accounts.forEach(a => { if (a.vault && !ids.has(a.vault)) { delete a.vault; delete a.vaultGuess; } });
   // A Wealth account for a Vault bank: the same name, else the one bank account whose name holds every word of it
   // ("HDFC ARHAAN" → "HDFC Savings Arhaan"). Only a single clear match is taken; Setup → Accounts can change it.
-  // P3.7: a link made this way is marked vaultGuess, so Data check asks once whether it is right.
+  // P3.7 / item 1: every link made from the names, the very same name too, is marked vaultGuess, so Data check asks once
+  // whether it is right. Nothing is linked by a name without that question.
   const words = x => cnorm(x).split(' ').filter(Boolean);
   const guess = label => { const free = cfg.accounts.filter(x => !x.vault && !x.pay), lw = words(label);
     const same = free.find(x => nkey(x.name) === nkey(label)); if (same) return same;
     const c = free.filter(x => x.cls === 'Bank' && lw.length && lw.every(w => words(x.name).includes(w))); return c.length === 1 ? c[0] : null; };
   banks.forEach(({r, label}) => {
     // A Wealth account linked to this Vault bank wins; else its stand-in (linked by guess unless you unlinked it).
-    const mine = cfg.accounts.find(x => x.vault === r.id && !x.pay), stand = cfg.accounts.find(x => x.vault === r.id && x.pay);
-    if (mine) { mine.vaultName = label; if (stand) stand.into = mine.id; return; }
+    const mine = cfg.accounts.filter(x => x.vault === r.id && !x.pay), stand = cfg.accounts.find(x => x.vault === r.id && x.pay);
+    // Exactly one Wealth account per Vault bank: a second link (two phones' changes merged) is dropped, the first is asked about.
+    if (mine.length > 1) mine.slice(1).forEach(x => { delete x.vault; delete x.vaultName; delete x.vaultGuess; mine[0].vaultGuess = true; });
+    if (mine[0]) { mine[0].vaultName = label; if (stand) stand.into = mine[0].id; return; }
     const same = stand && stand.solo ? null : guess(label);
-    const mark = x => { if (nkey(x.name) !== nkey(label)) x.vaultGuess = true; }; // the very same name is not a guess
-    if (stand) { stand.name = label; if (same) { same.vault = r.id; same.vaultName = label; mark(same); stand.into = same.id; } return; }
-    if (same) { same.vault = r.id; same.vaultName = label; mark(same); }
+    const mark = x => { x.vault = r.id; x.vaultName = label; x.vaultGuess = true; };
+    if (stand) { stand.name = label; if (same) { mark(same); stand.into = same.id; } return; }
+    if (same) mark(same);
     else cfg.accounts.push({id: cfg.accounts.some(x => x.id === r.id) ? newId() : r.id, name: label, owner: '', cls: 'Bank', liquid: true, counted: false, matures: '', pay: true, vault: r.id});
   });
   // A stand-in with no entries is dropped once it is not needed; one with entries stays, pointing at its Wealth account.
@@ -8403,7 +8512,11 @@ function syncPayMethods() {
   const prio = name => { const k = ' ' + nkey(name) + ' '; return / hdfc /.test(k) && / arhaan /.test(k) ? 0 : / ammi /.test(k) ? 1 : / hdfc /.test(k) && / efrah /.test(k) ? 2 : 3; };
   const linked = banks.map(({r}, i) => ({a: cfg.accounts.find(x => x.vault === r.id && !x.pay) || cfg.accounts.find(x => x.vault === r.id), i})).filter(x => x.a);
   cfg.payBanks = linked.sort((x, y) => prio(x.a.name) - prio(y.a.name) || x.i - y.i).map(x => x.a.id);
-  if (JSON.stringify([cfg.cards, cfg.accounts, cfg.payBanks]) !== before) API.saveConfig(cfg);
+  if (JSON.stringify([cfg.cards, cfg.accounts, cfg.payBanks]) !== before) {
+    API.saveConfig(cfg);
+    const msg = cs.renamed.map(x => 'Card name from the Vault: ' + x.from + ' → ' + x.to).concat(cs.moved.map(x => x.name + ': Stmt Date from the Vault, ' + ordinal(x.from) + ' → ' + ordinal(x.to)));
+    if (msg.length) toast(msg.slice(0, 4).join('\n') + (msg.length > 4 ? '\n…and ' + (msg.length - 4) + ' more' : ''), '', 6000);
+  }
 }
 async function vDecryptAll() {
   V.schema = null; V.rows = [];
