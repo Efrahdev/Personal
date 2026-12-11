@@ -62,7 +62,8 @@ function banner(o) {
   }, o);
   sb.Sync = Object.assign({outbox: [], last: Date.now(), err: '', me: {role: 'Owner'}, gs: 0}, o.Sync);
   sb.state = Object.assign({config: {}, stale: false, connErr: ''}, o.state);
-  const f = X.load(SRC, ['GS_NEED', 'gsOld', 'renderBanner'], sb);
+  sb.NB = sb.NB || {live: false};
+  const f = X.load(SRC, ['GS_NEED', 'SETUP_FN', 'gsOld', 'renderBanner'], sb);
   f.renderBanner();
   return sb.html || '';
 }
@@ -82,7 +83,10 @@ test('an older script: the owner is told exactly what to paste and where; others
 
 test('setup_needed gets its own banner, with the function to run', () => {
   const h = banner({Sync: {gs: 1, err: 'setup_needed', outbox: [{t: 'txn'}, {t: 'txn'}]}, state: {stale: true}});
-  assert.match(h, /isn't set up yet/); assert.match(h, /setupTestCopy/); assert.match(h, /keepThisSheet/); assert.match(h, /2 changes are saved on this phone/);
+  assert.match(h, /isn't set up yet/); assert.match(h, /<b>setupTestCopy<\/b>/); assert.doesNotMatch(h, /keepThisSheet/); assert.match(h, /2 changes are saved on this phone/);
+  // On the live address the owner is told the live sheet's one-time step, and the test copy's is never named.
+  const live = banner({NB: {live: true}, Sync: {gs: 1, err: 'setup_needed', outbox: []}, state: {stale: true}});
+  assert.match(live, /<b>keepThisSheet<\/b>/); assert.doesNotMatch(live, /setupTestCopy|TEST|test copy/);
   assert.doesNotMatch(h, /Can't reach Google Sheets/);
   assert.doesNotMatch(h, /TEST|test copy/, 'no test-copy wording');
   assert.match(banner({Sync: {err: 'no_answer', last: 0, gs: 1}, state: {stale: true}}), /Can't reach Google Sheets/, 'other failures as before');

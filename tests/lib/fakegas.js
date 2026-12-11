@@ -187,6 +187,7 @@ function makeGas(opt = {}) {
 /* Runs apps-script/Code.gs in the fake services. Returns the gas object with .gs = the script's globals. */
 function loadCode(opt) {
   const gas = makeGas(opt);
+  gas.services = Object.assign({}, gas.context); // the fake Google services alone, before any script runs
   vm.createContext(gas.context);
   // opt.code: another Code.gs to run instead (the live script at afdaf22, to check the new app against it).
   vm.runInContext(opt && opt.code || read('apps-script/Code.gs'), gas.context, {filename: 'Code.gs'});
@@ -194,6 +195,14 @@ function loadCode(opt) {
   // POST helper: the parsed JSON reply.
   gas.post = body => JSON.parse(gas.gs.doPost({postData: {contents: JSON.stringify(body)}}).getContent());
   gas.get = () => gas.gs.doGet().getContent();
+  // Pasting another Code.gs into the same sheet's editor: the same spreadsheet, Drive, mail and Script Properties, and
+  // a fresh script (nothing of the one before stays in memory). No argument: today's apps-script/Code.gs.
+  gas.paste = code => {
+    const ctx = Object.assign({}, gas.services); vm.createContext(ctx);
+    vm.runInContext(code || read('apps-script/Code.gs'), ctx, {filename: 'Code.gs'});
+    gas.context = ctx; gas.gs = ctx;
+    return gas;
+  };
   return gas;
 }
 

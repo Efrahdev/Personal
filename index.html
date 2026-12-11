@@ -2751,6 +2751,8 @@ function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : '
    needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
    every script understands (gsHas). Sync.gs is -1 until the first reply. */
 const GS_NEED = 5;
+// The one-time set-up the sheet's script needs before it answers (Step 0): keepThisSheet on the live sheet, setupTestCopy on a copy.
+const SETUP_FN = NB.live ? 'keepThisSheet' : 'setupTestCopy';
 const gsHas = v => Sync.gs >= v;
 const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
@@ -3335,7 +3337,7 @@ function renderBanner() {
   if (state.connErr && signedIn()) h = `<div class="banner warn">${esc(state.connErr)}</div>`;
   // P3.1: a script that is not set up answers nothing else, so this says what to do instead of "Can't reach".
   else if (signedIn() && Sync.err === 'setup_needed') h = `<div class="banner warn bsetup"><span><b>The sheet's script isn't set up yet,</b> so nothing reaches Google Sheets.${n ? ` ${n} change${n === 1 ? ' is' : 's are'} saved on this phone and will go once it is.` : ''} ${owner || !Sync.me
-    ? 'In the sheet: <b>Extensions → Apps Script</b>, choose <b>setupTestCopy</b> in the list of functions (<b>keepThisSheet</b> on the live sheet), tap <b>Run</b> and read the log, then try again.'
+    ? `In the sheet: <b>Extensions → Apps Script</b>, choose <b>${SETUP_FN}</b> in the list of functions, tap <b>Run</b> and read the log, then try again.`
     : 'Ask the owner to set it up.'}</span><button class="btn sm" type="button" data-act="sync-now">Try again</button></div>`;
   else if (signedIn() && state.stale && state.config && (old || n)) h = `<div class="banner warn bstale"><span><b>Can't reach Google Sheets.</b> ${Sync.last ? `You're seeing the copy saved on this phone, last updated ${agoText(Sync.last)}. Figures may be out of date.` : 'Figures may be out of date.'}${waiting}</span><button class="btn sm" type="button" data-act="sync-now">Try again</button></div>`;
   // P3.1: the pasted Code.gs is older than this app needs. Changes still reach the sheet, the older way.
@@ -8456,8 +8458,17 @@ $('#cycPick').addEventListener('change', ev => { state.cur = ev.target.value; st
 $('#fQ').addEventListener('input', () => renderEntries(ctx()));
 $('#impFile').addEventListener('change', ev => { const f = ev.target.files && ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $('#impText').value = String(r.result || ''); checkImport($('#impText').value); }; r.readAsText(f); });
 $('#impText').addEventListener('input', ev => checkImport(ev.target.value));
+/* Going live (Dec 2026): the live sheet's script before this version (no gs) restored by clearing the tabs, with no copy
+   saved first and without card baselines or reminders. A restore waits for a script that saves a copy first (gs 1 on). */
+const RESTORE_GS = 1;
+function restoreBlock() {
+  if (gsHas(RESTORE_GS)) return '';
+  return Sync.gs < 0 ? "The sheet hasn't answered yet, so this phone can't tell whether its script saves a copy of the sheet first. Try again once it has synced. Nothing was changed."
+    : "Restoring needs the updated script, which saves a copy of the sheet before it replaces anything. Paste the new Code.gs into the sheet's Apps Script and deploy a new version, then try again. Nothing was changed.";
+}
 $('#impGo').addEventListener('click', async () => {
   if (!pendingImport) return; const b = $('#impGo');
+  { const no = restoreBlock(); if (no) { $('#impErr').textContent = no; $('#impErr').hidden = false; return; } }
   if (!arm(b, 'import', 'Tap again to replace everything')) return;
   b.disabled = true;
   try { await API.replaceAll(pendingImport); state.dirty = false; state.draft = null; $('#impScrim').hidden = true; toast('Restoring the backup. A copy of the sheet is saved in Google Drive first.', '', 6000); }
@@ -9258,7 +9269,7 @@ function signInMsg(code, email) {
   if (code === 'no_answer' || code === 'bad_reply') return "The sheet's script didn't answer. In Apps Script, open Deploy → Manage deployments → pencil, set Who has access to <b>Anyone</b>, pick New version, and Deploy.";
   if (code === 'offline') return 'This phone is offline. Connect to the internet and try again.';
   if (code === 'no_script') return 'This app has no script address yet. Paste it below, then try again.';
-  if (code === 'setup_needed') return "The sheet's script is not set up yet. In Apps Script, run setupTestCopy() (keepThisSheet() on the live sheet), then try again.";
+  if (code === 'setup_needed') return "The sheet's script is not set up yet. In Apps Script, run " + SETUP_FN + "(), then try again.";
   return "Couldn't reach the sheet. Check the internet connection, then try again.";
 }
 const LS_EMAIL = NB.bt + 'email.v1';
