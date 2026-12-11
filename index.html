@@ -2534,7 +2534,7 @@ const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','
 const LS_DATA = NB.gk + 'data.v1', LS_PREF = NB.gk + 'pref.v1';
 
 const state = {
-  mode: 'loading', config: null, cycles: {}, balances: {}, cardfix: {}, openHist: {},
+  mode: 'loading', config: null, cycles: {}, balances: {}, cardfix: {}, bases: [], basesOk: false, openHist: {},
   got: {config:false, cycles:false, balances:false}, stale: false, connErr: '',
   cur: null, curPinned: false, view: 'overview',
   draft: null, dirty: false, setupErr: '', mine: {}
@@ -2808,7 +2808,7 @@ function saveCache() {
   try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
   outboxToIdb();
   memCheck();
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last})); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last})); } catch (e) { storageFull(); }
 }
 function outboxToIdb() {
   if (!IDB.db) { SAVED.idb = false; return; }
@@ -2862,7 +2862,7 @@ window.addEventListener('storage', e => {
 });
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
-    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; } } catch (e) {}
+    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; } } catch (e) {}
   Sync.outbox = loadOutbox();
   stampOps();
 }
@@ -2879,15 +2879,21 @@ function applyLocal(op) {
   else if (op.t === 'remput') { const R = remState(); if (Array.isArray(op.items)) R.items = clone(op.items); if (Array.isArray(op.auto)) R.auto = clone(op.auto); }
   else if (op.t === 'remst') { const R = remState(); if (op.v) R.st[op.key] = clone(op.v); else delete R.st[op.key]; }
   else if (op.t === 'fix') { const f = state.cardfix[op.card] || (state.cardfix[op.card] = {card: op.card, fix: {}}); f.fix = f.fix || {}; if (op.v === null) delete f.fix[op.sd]; else f.fix[op.sd] = op.v; }
+  else if (op.t === 'cbase') { state.bases = state.bases || []; if (op.base && !state.bases.some(b => b.id === op.base.id)) state.bases.push(clone(op.base)); }
+  else if (op.t === 'cbasedel') (state.bases || []).forEach(b => { if (b.id === op.id) b.removed = true; });
   else if (op.t === 'replace') {
     state.config = clone(op.config); state.cycles = {}; op.txns.forEach(placeTxn);
     state.balances = clone(op.balances || {}); state.cardfix = clone(op.cardfix || {});
+    if (Array.isArray(op.bases)) state.bases = clone(op.bases);
     if (op.rem) state.rem = remNorm(clone(op.rem));
   }
 }
 function fromServer(d) {
   state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; });
   state.config = d.config || null; state.cycles = {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {};
+  // Card baselines live in their own tab. An older script sends none: then there are none, and the baseline screen asks
+  // for the new Code.gs before it saves one (basesOk).
+  state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = Array.isArray(d.bases);
   if (state.config) (d.txns || []).forEach(placeTxn);
 }
 async function call(ops, auth = {}) {
@@ -2968,7 +2974,7 @@ function forgetSignIn(reason) {
   state.connErr = reason === 'not_allowed' ? 'This Google account is no longer on the family list.' : reason === 'bad_key' ? 'That set-up link has been switched off. Sign in with Google.' : wasEntry ? 'This entry link has been switched off. Ask the owner for a new one.' : '';
   if (wasEntry) { keepUnsent(Sync.outbox); Sync.outbox = []; } // never sent under someone else's sign-in without asking
   // Hide the saved copy of the family's data until someone signs in again.
-  state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
+  state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.bases = []; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
   if (reason === 'not_allowed') Sync.outbox = [];
   state.notes = []; N.bodies = {}; saveNotes();
   try { localStorage.removeItem(LS_CACHE); } catch (e) {}
@@ -2997,12 +3003,15 @@ const API = {
   async putBalance(date, values) { queue({t: 'bal', date, values: clone(values)}); },
   async delBalance(date) { queue({t: 'delbal', date}); },
   async putFix(card, sd, v) { queue({t: 'fix', card, sd, v}); },
+  async putBase(b) { queue({t: 'cbase', base: clone(b)}); },
+  async delBase(id) { queue({t: 'cbasedel', id}); },
   async replaceAll(data) {
     const txns = [];
     // An investment link travels in the sheet's Card column as inv:<id>, exactly as flush() sends it.
     for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) { const b = txnBody(Object.assign({}, t, {id})); txns.push(b.inv ? Object.assign({}, b, {card: INV_PFX + b.inv}) : b); }
     const op = {t: 'replace', config: clone(data.config), txns, balances: clone(data.balances || {}), cardfix: clone(data.cardfix || {})};
     if (data.rem) op.rem = clone(data.rem);
+    if (Array.isArray(data.bases)) op.bases = clone(data.bases); // card baselines: in backups made since Phase 2
     queue(op);
   }
 };
@@ -6396,6 +6405,14 @@ const fmtTime = ms => { const d = new Date(ms); return String(d.getHours()).padS
 const ordinal = n => { const v = n % 100; return n + ((v >= 11 && v <= 13) ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'}[n % 10] || 'th')); };
 const r2 = v => Math.round(v * 100) / 100;
 function cardList() { return (state.config && Array.isArray(state.config.cards)) ? state.config.cards : []; }
+// A card's baseline (Phase 2): its newest row in the CardBaselines tab that is not removed, or null. Newest = set last
+// (Set at), then the later row. Every screen reads a card through cardLedger, which uses this.
+function cardBase(cardId) {
+  let pick = null, pi = -1;
+  (state.bases || []).forEach((b, i) => { if (!b || b.card !== cardId || b.removed) return;
+    if (!pick || (+b.at || 0) > (+pick.at || 0) || ((+b.at || 0) === (+pick.at || 0) && i > pi)) { pick = b; pi = i; } });
+  return pick;
+}
 function cardName(id) { if (!id) return ''; const c = cardList().find(x => x.id === id) || ((state.config && state.config.cardsRemoved) || []).find(x => x.id === id); return c ? c.name : 'Removed card'; }
 // Investment: a Transfer from a bank account into one of your investments (FD, bonds, funds… set up in Setup → Accounts).
 const INV_CLASSES = ['FD', 'Bond', 'Retirement', 'Equity', 'ETF', 'Gold', 'Other'];
@@ -7309,7 +7326,7 @@ function lastBackupText() {
   if (!b || !b.at) return 'No backup copy in Google Drive yet. To have one made every Sunday, run setupWeeklyBackup() once in the sheet\'s script editor.';
   return 'Last backup copy in Google Drive: ' + backupWhen(b.at) + ' (' + (b.name || 'backup') + ').' + (b.errors && b.errors.length ? ' Not included: ' + b.errors.join(', ') + '.' : '') + (b.kind === 'weekly' ? ' A new one is made every Sunday; the last 8 are kept.' : '');
 }
-function backupObj() { return {app: 'budget-tracker', v: 2, exported: new Date().toISOString(), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null}; }
+function backupObj() { return {app: 'budget-tracker', v: 2, exported: new Date().toISOString(), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], rem: state.rem || null}; }
 async function offerFile(filename, text, mime) {
   {
     try { const url = URL.createObjectURL(new Blob([text], {type: mime})); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500); return; } catch (e) {}
@@ -7340,6 +7357,7 @@ function checkImport(text) {
     const n = Object.values(cycles).reduce((a, c) => a + Object.values(c.txns).filter(Boolean).length, 0);
     pendingImport = {config: d.config, cycles, balances, cardfix};
     if (d.rem && typeof d.rem === 'object' && !Array.isArray(d.rem)) pendingImport.rem = d.rem; // reminders: in backups made since Dec 2026
+    if (Array.isArray(d.bases)) pendingImport.bases = d.bases.filter(b => b && typeof b === 'object' && b.id && b.card && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') && isFinite(+b.owed)); // card baselines
     sum.textContent = `This backup has ${d.config.categories.length} categories, ${d.config.accounts.length} accounts, ${(d.config.cards || []).length} credit cards, ${n} entries and ${Object.keys(balances).length} balance snapshots${d.exported ? ', exported ' + new Date(d.exported).toLocaleDateString('en-IN') : ''}.`;
     sum.hidden = false; go.disabled = false;
   } catch (e) { err.textContent = "That isn't a New Budget backup. Check you copied all of the text."; err.hidden = false; }
@@ -8358,7 +8376,7 @@ document.addEventListener('click', ev => {
     lockVault('', true); V.loaded = false; V.meta = null; V.enc = {};
     Sync.key = ''; Sync.session = ''; Sync.me = null; Sync.users = null; Sync.outbox = []; Sync.last = 0; Sync.rev = ''; Sync.full = 0;
     saveConn(); // an empty sign-in, newer than any saved copy, in both stores
-    state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
+    state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.bases = []; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
     state.notes = []; N.bodies = {}; saveNotes();
     render();
   }
@@ -8684,7 +8702,7 @@ function useEntryLink(tok, starting) {
   }
   if (Sync.session === tok) { if (!starting) { setView('entries'); flush(); } return; }
   Sync.session = tok; Sync.key = ''; Sync.me = {role: 'Entry', name: '', email: ''}; Sync.url = apiUrl();
-  state.mode = 'cloud'; state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.got.config = false;
+  state.mode = 'cloud'; state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.bases = []; state.got.config = false;
   saveConn(); state.view = 'entries';
   if (!starting) { render(); flush(); }
 }
@@ -8725,7 +8743,7 @@ function wipeForKill() {
   state.killed = true;
   lockVault('', true); V.loaded = false; V.meta = null; V.enc = {}; V.pending = [];
   Object.assign(N, {local: {}, meta: {}, del: {}, bodies: {}, open: null}); state.notes = [];
-  state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
+  state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.bases = []; state.got.config = false; state.dirty = false; state.draft = null; state.rem = remNorm(); remBadge(0);
   Sync.outbox = []; Sync.users = null; Sync.entryLinks = null;
   closeMore(); try { closeEntry(); } catch (e) {}
   try { [LS_CACHE, LS_OUT, LS_VAULT, LS_NOTES].forEach(k => localStorage.removeItem(k)); } catch (e) {}

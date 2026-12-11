@@ -43,7 +43,10 @@ var TABS = {
   // One row per person per shared note they did not write: that person's own label, pin and "removed from my list".
   NotePrefs: ['Note ID', 'Person', 'Label', 'Pinned', 'Pin order', 'Hidden'],
   // Which entries came from an entry link, so that link can see and change only those.
-  EntryLog: ['Entry ID', 'Link ID', 'Link name', 'Added at']
+  EntryLog: ['Entry ID', 'Link ID', 'Link name', 'Added at'],
+  // Card baselines (Phase 2): what you owed on a card at the end of a day you picked. A journal: each change adds a row,
+  // nothing is edited; removing one sets Removed to Yes. The newest row of a card that is not removed is its baseline.
+  CardBaselines: ['ID', 'Card ID', 'Card', 'Baseline date', 'Owed', 'Of which billed', 'Set at', 'Set by', 'Note', 'Removed']
 };
 var ENTRY_OPS = {txn: 1, deltxn: 1, nput: 1, ndel: 1, ndelall: 1, nmeta: 1};
 var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, cardName: 7, note: 8, member: 9, tag: 10,
@@ -94,6 +97,7 @@ function doPost(e) {
       if (op.t === 'vput' || op.t === 'vdel') { vaultOps.push(op); continue; }
       if (REM_OPS[op.t]) { try { remOp(ss, props, op, who.user); } catch (x) { Logger.log('reminders: ' + x); } continue; }
       if (op.t === 'replace') { restore = replaceAll(ss, op); continue; } // the app is told how it went (reply.restore)
+      if (op.t === 'cbase' || op.t === 'cbasedel') { baseOp(ss, op, who.user); continue; } // card baselines (never from an entry link: see ENTRY_OPS)
       if (op.t === 'nput' || op.t === 'ndel' || op.t === 'ndelall' || op.t === 'nmeta') { try { noteOp(ss, op, who.user); } catch (x) { noteErrors.push({id: (op.note || op).id, error: String(x && x.message || x)}); } continue; }
       applyOp(ss, op);
     }
@@ -301,7 +305,8 @@ function entryData(ss, user) {
     accounts: (cfg.accounts || []).filter(function (a) { return a.cls === 'Bank' || a.cls === 'Cash'; })
       .map(function (a) { return pick(a, ['id', 'name', 'cls', 'pay', 'vault', 'into', 'owner']); }),
     cards: (cfg.cards || []).map(function (k) { return pick(k, ['id', 'name', 'stmtDay', 'dueDay']); }),
-    cardsRemoved: (cfg.cardsRemoved || []).map(function (k) { return pick(k, ['id', 'name']); })
+    cardsRemoved: (cfg.cardsRemoved || []).map(function (k) { return pick(k, ['id', 'name']); }),
+    migrations: cfg.migrations || {} // the roles update (P2.1): this phone then reads card payments by role too
   };
   // Everyone's entries, to read; "mine" lists the ones this link added, the only ones it may change.
   return {config: c, txns: readTxns(ss, cfg), mine: Object.keys(entryIds(ss, user)), balances: {}, cardfix: {}};
@@ -622,6 +627,8 @@ function refreshNames(ss, cfg) {
   if (br.length) bs.getRange(2, 3, br.length, 1).setValues(br.map(function (row) { return [M.acct[row[1]] ? M.acct[row[1]].name : row[2]]; }));
   var fs = ss.getSheetByName('CardFix'), fr = rows(fs);
   if (fr.length) fs.getRange(2, 2, fr.length, 1).setValues(fr.map(function (row) { return [M.card[row[0]] ? M.card[row[0]].name : row[1]]; }));
+  var cb = ss.getSheetByName('CardBaselines'), cr = cb ? rows(cb) : [];
+  if (cr.length) cb.getRange(2, 3, cr.length, 1).setValues(cr.map(function (row) { return [M.card[row[1]] ? M.card[row[1]].name : row[2]]; }));
 }
 
 /* ---------- entries ---------- */
@@ -702,6 +709,43 @@ function readFixes(ss) {
   return f;
 }
 
+/* ---------- card baselines (Phase 2) ----------
+   cbase {base: {id, card, date, owed, billed, at, note}} adds one row (the same id twice is harmless). cbasedel {id} marks
+   that row removed. Rows are never edited otherwise, so an old copy of the settings on another phone can never undo a
+   baseline. The app works out each card from the newest row that is not removed. */
+var CB = {id: 0, card: 1, cardName: 2, date: 3, owed: 4, billed: 5, at: 6, by: 7, note: 8, removed: 9};
+function baseRow(b, cfg, user) {
+  var M = maps(cfg), billed = b.billed === '' || b.billed === null || b.billed === undefined ? '' : num(b.billed);
+  return [txt(b.id).slice(0, 60), txt(b.card).slice(0, 80), M.card[b.card] ? M.card[b.card].name : txt(b.cardName).slice(0, 80), dstr(b.date), num(b.owed),
+          billed === '' || !isFinite(billed) ? '' : billed, stamp(+b.at || Date.now()), txt((user && (user.email || user.name)) || b.by || '').slice(0, 120),
+          txt(b.note).slice(0, 300), b.removed ? 'Yes' : ''];
+}
+function baseOp(ss, op, user) {
+  var sh = ss.getSheetByName('CardBaselines'), r = rows(sh);
+  if (op.t === 'cbasedel') {
+    for (var i = 0; i < r.length; i++) if (String(r[i][CB.id]) === String(op.id) && !isYes(r[i][CB.removed])) sh.getRange(i + 2, CB.removed + 1).setValue('Yes');
+    return;
+  }
+  var b = op.base || {};
+  if (!b.id || !b.card || !dstr(b.date) || !isFinite(num(b.owed))) return;
+  for (var j = 0; j < r.length; j++) if (String(r[j][CB.id]) === String(b.id)) return; // already saved
+  var row = baseRow(b, readConfig(ss), user), at = sh.getLastRow() + 1;
+  sh.getRange(at, 1, 1, row.length).setNumberFormat('@');
+  sh.getRange(at, CB.owed + 1, 1, 2).setNumberFormat('#,##0.00');
+  sh.getRange(at, 1, 1, row.length).setValues([row]);
+}
+function readBases(ss) {
+  var sh = ss.getSheetByName('CardBaselines'); if (!sh) return [];
+  var out = [];
+  rows(sh).forEach(function (row) {
+    var date = dstr(row[CB.date]), owed = num(row[CB.owed]), billed = row[CB.billed] === '' ? '' : num(row[CB.billed]);
+    if (!row[CB.id] || !row[CB.card] || !date || !isFinite(owed)) return;
+    out.push({id: txt(row[CB.id]), card: txt(row[CB.card]), date: date, owed: owed, billed: billed === '' || !isFinite(billed) ? '' : billed,
+              at: Date.parse(txt(row[CB.at])) || 0, by: txt(row[CB.by]), note: txt(row[CB.note]), removed: isYes(row[CB.removed])});
+  });
+  return out;
+}
+
 /* ---------- ops ---------- */
 function applyOp(ss, op) {
   if (!op || !op.t) return;
@@ -722,7 +766,7 @@ function applyOp(ss, op) {
       here puts back every name already swapped.
    4. Only then are the old tabs deleted.
    A failure before step 4 leaves the data as it was. Other Config rows (sign-in settings and the like) are kept; the
-   reminders row is replaced only when the backup carries reminders. Returns {ok, backup, data} or {ok: false, error}. */
+   reminders row is replaced only when the backup carries reminders, and the CardBaselines tab only when it carries bases. Returns {ok, backup, data} or {ok: false, error}. */
 var RESTORE_TABS = ['Entries', 'Balances', 'CardFix', 'Config'], RESTORE_NEW = ' (restoring)', RESTORE_OLD = ' (before restore)';
 function replaceAll(ss, op) {
   if (!op.config || !Array.isArray(op.config.categories)) return {ok: false, error: 'The backup has no categories, so nothing was restored.'};
@@ -730,6 +774,10 @@ function replaceAll(ss, op) {
   try { set = makeBackupSet('restore'); }
   catch (e) { return {ok: false, error: 'A copy of the sheet could not be saved first (' + (e && e.message || e) + '), so nothing was restored.'}; }
   var cfg = op.config, M = maps(cfg), want = {}, head = {};
+  // Card baselines are replaced only when the backup carries its own (an older backup keeps the sheet's).
+  var tabs = RESTORE_TABS.concat(Array.isArray(op.bases) ? ['CardBaselines'] : []);
+  if (Array.isArray(op.bases)) want.CardBaselines = op.bases.filter(function (b) { return b && b.id && b.card && dstr(b.date) && isFinite(num(b.owed)); })
+    .map(function (b) { return baseRow(b, cfg, null); });
   want.Entries = (op.txns || []).filter(function (t) { return t && t.id && dstr(t.date) && isFinite(+t.amount); }).map(function (t) { return txnRow(t, cfg); });
   want.Balances = [];
   Object.keys(op.balances || {}).forEach(function (d) {
@@ -742,7 +790,7 @@ function replaceAll(ss, op) {
     Object.keys(fx).forEach(function (sd) { var v = fx[sd]; if (dstr(sd) && v !== null && v !== undefined && v !== '' && isFinite(+v)) want.CardFix.push([c, M.card[c] ? M.card[c].name : '', dstr(sd), +v]); });
   });
   var old = {}, width = {}, pad = function (r, w) { r = r.slice(0, w); while (r.length < w) r.push(''); return r; };
-  RESTORE_TABS.forEach(function (n) { // each tab keeps its own header row, extra columns too
+  tabs.forEach(function (n) { // each tab keeps its own header row, extra columns too
     old[n] = ss.getSheetByName(n);
     width[n] = Math.max(TABS[n].length, old[n].getLastColumn());
     var h = old[n].getRange(1, 1, 1, width[n]).getValues()[0];
@@ -756,7 +804,7 @@ function replaceAll(ss, op) {
   // 2. Staging tabs, hidden, next to the real ones.
   var staged = {};
   try {
-    RESTORE_TABS.forEach(function (n) {
+    tabs.forEach(function (n) {
       [n + RESTORE_NEW, n + RESTORE_OLD].forEach(function (x) { var left = ss.getSheetByName(x); if (left) ss.deleteSheet(left); }); // left from an earlier attempt
       var sh = staged[n] = ss.insertSheet(n + RESTORE_NEW, old[n].getIndex());
       sh.hideSheet();
@@ -779,7 +827,7 @@ function replaceAll(ss, op) {
   // 3. Swap the names; on any failure, put back the ones already swapped.
   var swapped = [];
   try {
-    RESTORE_TABS.forEach(function (n) {
+    tabs.forEach(function (n) {
       old[n].setName(n + RESTORE_OLD); swapped.push(n);
       staged[n].setName(n); staged[n].showSheet();
     });
@@ -788,16 +836,16 @@ function replaceAll(ss, op) {
       try { if (staged[n].getName() === n) staged[n].setName(n + RESTORE_NEW); } catch (x) {}
       try { old[n].setName(n); } catch (x) {}
     });
-    RESTORE_TABS.forEach(function (n) { try { if (ss.getSheetByName(n) === old[n]) ss.deleteSheet(staged[n]); } catch (x) {} });
+    tabs.forEach(function (n) { try { if (ss.getSheetByName(n) === old[n]) ss.deleteSheet(staged[n]); } catch (x) {} });
     return {ok: false, error: 'The restored tabs could not be put in place (' + (e && e.message || e) + '). Nothing was changed.', backup: set.name, data: set.data};
   }
   // 4. The old tabs go.
-  RESTORE_TABS.forEach(function (n) { try { ss.deleteSheet(old[n]); } catch (e) { Logger.log('restore: the old ' + n + ' tab could not be deleted; it is still there as "' + n + RESTORE_OLD + '".'); } });
+  tabs.forEach(function (n) { try { ss.deleteSheet(old[n]); } catch (e) { Logger.log('restore: the old ' + n + ' tab could not be deleted; it is still there as "' + n + RESTORE_OLD + '".'); } });
   return {ok: true, backup: set.name, data: set.data};
 }
 function readAll(ss) {
   var cfg = readConfig(ss);
-  return {config: cfg, txns: readTxns(ss, cfg), balances: readBalances(ss), cardfix: readFixes(ss)};
+  return {config: cfg, txns: readTxns(ss, cfg), balances: readBalances(ss), cardfix: readFixes(ss), bases: readBases(ss)};
 }
 
 /* Run this once from the editor to check everything is wired up. */
