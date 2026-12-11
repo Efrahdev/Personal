@@ -244,6 +244,15 @@
   <div class="sheet-a"><button type="button" class="btn" data-act="close-dlg">Cancel</button><button type="button" class="btn primary" data-act="file-save">Save</button></div>
 </dialog>
 
+<!-- ============ The library is full (P3.9) ============ -->
+<dialog class="sheet" id="fullDlg" aria-labelledby="fullH">
+  <form method="dialog">
+    <div class="sheet-h"><b id="fullH">The library is full</b></div>
+    <p class="hint" id="fullP"></p>
+    <div class="sheet-a"><button type="submit" class="btn" value="no">Just read it</button><button type="submit" class="btn primary" value="keep">Keep it</button></div>
+  </form>
+</dialog>
+
 <!-- ============ Ask (password and similar) ============ -->
 <dialog class="sheet" id="askDlg" aria-labelledby="askH">
   <form method="dialog" id="askForm">

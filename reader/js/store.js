@@ -2,7 +2,11 @@
    offline cache, unsent entries and notes share localStorage's ~5 MB, so documents must never go there.
    Two stores: "docs" (small facts: title, kind, progress) and "bodies" (the file or text itself, plus Liquid cache). */
 const NB = self.NB; // names from boot.js (Step 0: the test copy keeps its own)
-const DB = NB.readerDb, VER = 1, MAX_DOCS = 40;
+const DB = NB.readerDb, VER = 1;
+// The library keeps the 40 most recently opened items on this device (P3.9: never silently: putDoc says what went, the
+// library counts from 35 on, and adding the 41st asks first).
+export const MAX_DOCS = 40;
+export const WARN_DOCS = 35;
 let dbp = null;
 function db() {
   if (dbp) return dbp;
@@ -16,11 +20,14 @@ function db() {
 const tx = async (stores, mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction(stores, mode); let out; Promise.resolve(fn(t)).then(v => { out = v; }); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('aborted')); }); };
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
+// Returns the items removed to make room (oldest opened first out), so the Reader can say so.
 export async function putDoc(meta, body) {
   await tx(['docs', 'bodies'], 'readwrite', t => { t.objectStore('docs').put(meta); if (body !== undefined) t.objectStore('bodies').put(body, meta.id); });
-  trim().catch(() => {});
+  let gone = []; try { gone = await trim(); } catch (e) {}
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  return gone;
 }
+export async function countDocs() { return tx(['docs'], 'readonly', t => req(t.objectStore('docs').count())); }
 export const getDoc = id => tx(['docs'], 'readonly', t => req(t.objectStore('docs').get(id)));
 export const getBody = (id, key = id) => tx(['bodies'], 'readonly', t => req(t.objectStore('bodies').get(key)));
 export const putBody = (key, val) => tx(['bodies'], 'readwrite', t => { t.objectStore('bodies').put(val, key); });
@@ -32,5 +39,5 @@ export async function deleteDoc(id) {
   await tx(['docs', 'bodies'], 'readwrite', async t => { t.objectStore('docs').delete(id); const b = t.objectStore('bodies'); b.delete(id); b.delete(id + ':liquid'); });
 }
 export async function clearAll() { await tx(['docs', 'bodies'], 'readwrite', t => { t.objectStore('docs').clear(); t.objectStore('bodies').clear(); }); }
-async function trim() { const all = await listDocs(); for (const d of all.slice(MAX_DOCS)) await deleteDoc(d.id); }
+async function trim() { const all = await listDocs(), gone = all.slice(MAX_DOCS); for (const d of gone) await deleteDoc(d.id); return gone; }
 export async function usage() { try { const e = await navigator.storage.estimate(); return e.usage || 0; } catch (x) { return 0; } }

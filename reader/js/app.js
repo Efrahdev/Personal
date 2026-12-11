@@ -45,7 +45,36 @@ async function renderLibrary() {
         <div class="item-p" title="${pct}% read"><i style="width:${pct}%"></i></div></div>
       <button type="button" class="ibtn sm item-x" data-act="lib-del" data-id="${esc(d.id)}" aria-label="Remove from library"><svg class="ic" aria-hidden="true"><use href="#r-trash"/></svg></button></div>`;
   }).join('');
-  store.usage().then(u => { $('#libUse').textContent = u ? `${docs.length} item${docs.length === 1 ? '' : 's'} · ${bytes(u)} on this device` : ''; });
+  $('#libUse').textContent = libCount(docs.length, 0);
+  store.usage().then(u => { $('#libUse').textContent = libCount(docs.length, u); });
+}
+// P3.9: from 35 items the count says how close the library is to its 40 (the oldest opened then makes room).
+function libCount(n, used) {
+  const size = used ? ' · ' + bytes(used) : '';
+  if (n >= store.WARN_DOCS) return `${n} of ${store.MAX_DOCS} kept on this device${size}`;
+  return used ? `${n} item${n === 1 ? '' : 's'}${size} on this device` : '';
+}
+/* Keeps a new item in the library. The library holds MAX_DOCS: when it is full, it asks first, naming the item that
+   would make room (the one opened longest ago); "Just read it" opens the new one without keeping a copy. Whatever is
+   removed is named afterwards. Returns false when nothing was kept. Errors from the store go to the caller. */
+async function keepDoc(meta, body) {
+  let n = 0; try { n = await store.countDocs(); } catch (e) {}
+  if (n >= store.MAX_DOCS) {
+    let all = []; try { all = await store.listDocs(); } catch (e) {}
+    const out = all.slice(store.MAX_DOCS - 1).map(d => '“' + (d.title || 'Untitled') + '”');
+    if (!(await roomAsk(meta, out))) { meta.unkept = true; return false; } // read now, nothing stored for it
+  }
+  const gone = (await store.putDoc(meta, body)) || [];
+  if (gone.length) toast(`Removed from this device to make room: ${gone.map(d => '“' + (d.title || 'Untitled') + '”').join(', ')}.`, {ms: 6000});
+  return true;
+}
+function roomAsk(meta, out) {
+  const d = $('#fullDlg');
+  $('#fullP').textContent = `This device keeps the ${store.MAX_DOCS} items you opened most recently. Keeping “${meta.title || 'Untitled'}” removes ${out.length ? out.join(', ') : 'the oldest one'} from this device.`;
+  return new Promise(res => {
+    const onClose = () => { d.removeEventListener('close', onClose); res(d.returnValue === 'keep'); };
+    d.addEventListener('close', onClose); d.returnValue = ''; d.showModal();
+  });
 }
 
 /* ================= opening ================= */
@@ -57,7 +86,7 @@ async function openFile(file) {
   if (file.size > (kind === 'pdf' ? MAX_PDF : MAX_TEXT)) return toast(`That file is too large (${bytes(file.size)}).`, {kind: 'bad'});
   const meta = {id: uid(), title: (file.name || 'Untitled').replace(/\.[^.]+$/, ''), name: file.name, kind, fmt: kind, source: 'file', mime: file.type || KINDS[kind].mime, size: file.size, createdAt: Date.now(), openedAt: Date.now(), progress: 0};
   const blob = file.slice(0, file.size, meta.mime);
-  try { await store.putDoc(meta, blob); } catch (e) { toast('Couldn’t keep a copy on this device; opening it anyway.'); }
+  try { await keepDoc(meta, blob); } catch (e) { toast('Couldn’t keep a copy on this device; opening it anyway.'); }
   openRecord(meta, blob);
 }
 async function openRecord(meta, body) {
@@ -135,7 +164,7 @@ async function ensureLiquid() {
       pageImage: async (page, vp) => { const sc = Math.min(2, 1100 / vp.width), v = page.getViewport({scale: sc}), c = document.createElement('canvas'); c.width = Math.ceil(v.width); c.height = Math.ceil(v.height);
         await page.render({canvasContext: c.getContext('2d'), viewport: v}).promise; const u = c.toDataURL('image/jpeg', 0.8); c.width = c.height = 0; return u; }});
     r.v = LIQ_VER; S.liquid = r;
-    if (!r.scanned) store.putBody(key, r).catch(() => {});
+    if (!r.scanned && !S.meta.unkept) store.putBody(key, r).catch(() => {});
     return r;
   } finally { S.abort = null; busy(false); }
 }
@@ -228,7 +257,7 @@ async function pasteRead() {
   delete $('#pasteName').dataset.touched;
   const meta = {id: uid(), title, kind: fmt, fmt, source: 'paste', size: new Blob([text]).size, createdAt: Date.now(), openedAt: Date.now(), progress: 0};
   pdlg.close();
-  try { await store.putDoc(meta, {text, fmt}); } catch (e) {}
+  try { await keepDoc(meta, {text, fmt}); } catch (e) {}
   openRecord(meta, {text, fmt});
 }
 
@@ -582,7 +611,7 @@ bridge.on('open-text', async m => {
   const fmt = m.kind === 'md' ? 'md' : m.kind === 'html' ? 'html' : 'txt';
   const text = m.kind === 'json' ? '```json\n' + m.content + '\n```' : m.content;
   const meta = {id: uid(), title: m.title || 'Note', kind: m.kind === 'json' ? 'md' : fmt, fmt: m.kind === 'json' ? 'md' : fmt, source: 'paste', size: new Blob([text]).size, createdAt: Date.now(), openedAt: Date.now(), progress: 0};
-  try { await store.putDoc(meta, {text, fmt: meta.fmt}); } catch (e) {}
+  try { await keepDoc(meta, {text, fmt: meta.fmt}); } catch (e) {}
   openRecord(meta, {text, fmt: meta.fmt});
 });
 
