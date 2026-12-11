@@ -37,8 +37,9 @@ class Sheet {
   getMaxRows() { return Math.max(1000, this.data.length); }
   getRange(a, c, nr, nc) {
     if (typeof a === 'string') {
-      const m = a.match(/^([A-Z]+)(\d*):([A-Z]+)(\d*)$/);
+      const m = a.match(/^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/);
       if (!m) throw new Error('range ' + a);
+      if (!m[3]) return new Range(this, +m[2] || 1, colNum(m[1]), 1, 1); // one cell, like 'B1'
       const r1 = +m[2] || 1, r2 = +m[4] || this.getMaxRows();
       return new Range(this, r1, colNum(m[1]), r2 - r1 + 1, colNum(m[3]) - colNum(m[1]) + 1);
     }
@@ -50,8 +51,9 @@ class Sheet {
   hideSheet() { this.hidden = true; }
 }
 class Spreadsheet {
-  constructor(id, tabs) { this.id = id; this.sheets = {}; Object.keys(tabs || {}).forEach(n => { this.sheets[n] = new Sheet(n, tabs[n]); }); }
+  constructor(id, tabs, name) { this.id = id; this.name = name || id; this.sheets = {}; Object.keys(tabs || {}).forEach(n => { this.sheets[n] = new Sheet(n, tabs[n]); }); }
   getId() { return this.id; }
+  getName() { return this.name; }
   getSheetByName(n) { return this.sheets[n] || null; }
   insertSheet(n) { this.sheets[n] = new Sheet(n); return this.sheets[n]; }
   getSpreadsheetTimeZone() { return 'Asia/Kolkata'; }
@@ -100,13 +102,15 @@ function formatDate(d, tz, fmt) { // Asia/Kolkata only (+05:30), enough for thes
     : m === 'HH' ? two(t.getUTCHours()) : m === 'mm' ? two(t.getUTCMinutes()) : m === 'ss' ? two(t.getUTCSeconds()) : '+05:30');
 }
 
-/* makeGas({sheetId, tabs, props, books}) → {context, ss, props, drive, mail, fetches, logs, triggers, books}.
-   books: other spreadsheets reachable with SpreadsheetApp.openById (id → tabs). */
+/* makeGas({sheetId, sheetName, tabs, props, books, setup}) → {context, ss, props, drive, mail, fetches, logs, triggers, books}.
+   books: other spreadsheets reachable with SpreadsheetApp.openById (id → tabs). setup(drive): makes files and folders
+   before the script loads, and may return more props (for example folder IDs). */
 function makeGas(opt = {}) {
-  const ss = new Spreadsheet(opt.sheetId || 'sheet_test_copy', opt.tabs || {});
+  const ss = new Spreadsheet(opt.sheetId || 'sheet_test_copy', opt.tabs || {}, opt.sheetName || 'Budget Tracker data (TEST COPY)');
   const books = {}; Object.keys(opt.books || {}).forEach(id => { books[id] = new Spreadsheet(id, opt.books[id]); });
-  const store = Object.assign({}, opt.props || {});
-  const drive = makeDrive(), mail = [], fetches = [], logs = [], triggers = [], opened = [];
+  const drive = makeDrive();
+  const store = Object.assign({}, opt.props || {}, opt.setup ? opt.setup(drive, ss) || {} : {});
+  const mail = [], fetches = [], logs = [], triggers = [], opened = [];
   const props = {
     getProperty: k => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
     setProperty: (k, v) => { store[k] = String(v); return props; },
@@ -161,6 +165,7 @@ function loadCode(opt) {
   gas.gs = gas.context;
   // POST helper: the parsed JSON reply.
   gas.post = body => JSON.parse(gas.gs.doPost({postData: {contents: JSON.stringify(body)}}).getContent());
+  gas.get = () => gas.gs.doGet().getContent();
   return gas;
 }
 

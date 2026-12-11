@@ -1243,7 +1243,7 @@ async function post(payload,url,timeout=30000){
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),redirect:'follow',signal:ctl.signal,cache:'no-store'});
     const text=await r.text();let j;
     try{j=JSON.parse(text)}catch{throw Error('The budget sheet sent back a web page instead of data. Try again in a minute.')}
-    if(!j.ok){const er=Error(j.error==='busy'?'The sheet is busy. Will retry.':(j.error||'The budget sheet reported an error.'));er.code=j.error;throw er}
+    if(!j.ok){const er=Error(j.error==='busy'?'The sheet is busy. Will retry.':j.error==='contacts_off'?'Contacts are off for this sheet. In Apps Script, set the CONTACTS_SHEET_ID script property.':j.error==='setup_needed'?"The sheet's script is not set up yet. In Apps Script, run setupTestCopy() (keepThisSheet() on the live sheet).":(j.error||'The budget sheet reported an error.'));er.code=j.error;throw er}
     if(!j.contacts)throw Error('The budget script is not updated for Contacts yet. Paste the new Code.gs and deploy a new version.');
     return j.contacts;
   }catch(e){if(e.name==='AbortError')throw Error('Google took too long to answer. Will retry.');throw e}

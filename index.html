@@ -7940,6 +7940,7 @@ function signInMsg(code, email) {
   if (code === 'no_answer' || code === 'bad_reply') return "The sheet's script didn't answer. In Apps Script, open Deploy → Manage deployments → pencil, set Who has access to <b>Anyone</b>, pick New version, and Deploy.";
   if (code === 'offline') return 'This phone is offline. Connect to the internet and try again.';
   if (code === 'no_script') return 'This test copy has no script address yet. Paste it below, then try again.';
+  if (code === 'setup_needed') return "The sheet's script is not set up yet. In Apps Script, run setupTestCopy() on a test copy (keepThisSheet() on the live sheet), then try again.";
   return "Couldn't reach the sheet. Check the internet connection, then try again.";
 }
 const LS_EMAIL = NB.bt + 'email.v1';

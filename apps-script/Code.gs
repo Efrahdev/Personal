@@ -4,6 +4,8 @@
  * Paste this whole file into Extensions > Apps Script of the
  * "Budget Tracker data" spreadsheet and deploy it as a Web app
  * (Execute as: Me, Who has access: Anyone).
+ * Before the first deploy, run setupTestCopy() (on a test copy) or keepThisSheet() (on the live sheet) once from the
+ * editor: until then the script answers every request with setup_needed. See "Step 0" at the end of this file.
  *
  * Sign-in: a person types their email; if it is on the Users tab, the script emails
  * them a one-time link. Opening the link gives the phone a session it keeps for good.
@@ -47,10 +49,11 @@ var ENTRY_OPS = {txn: 1, deltxn: 1, nput: 1, ndel: 1, ndelall: 1, nmeta: 1};
 var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, cardName: 7, note: 8, member: 9, tag: 10,
          refund: 11, cat: 12, acct: 13, card: 14, at: 15, saved: 16};
 var CHUNK = 40000; // characters per Config cell
-var APP_URL = 'https://efrahdev.github.io/budget/';
+// The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
 function doGet() {
+  if (!boundHere()) return out({ok: false, error: 'setup_needed'}); // Step 0: not set up for this spreadsheet
   return HtmlService.createHtmlOutput('<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<div style="font:16px/1.5 Arial,sans-serif;max-width:560px;margin:24px auto;padding:0 16px">' +
     '<h2>Budget Tracker back end is running</h2><p>Open the app and tap <b>Sign in with Google</b>.</p></div>')
@@ -58,6 +61,7 @@ function doGet() {
 }
 
 function doPost(e) {
+  if (!boundHere()) return out({ok: false, error: 'setup_needed'}); // Step 0: not set up for this spreadsheet
   var req;
   try { req = JSON.parse(e.postData.contents); } catch (x) { return out({ok: false, error: 'bad_json'}); }
   if (!req) return out({ok: false, error: 'bad_json'});
@@ -163,6 +167,8 @@ function newSession(props, email) {
 }
 // Always answers the same way, so nobody can use it to find out who is on the list.
 function sendLoginLink(ss, email) {
+  var base = appUrl();
+  if (!base) return {ok: false, error: 'setup_needed'};
   var u = findUser(ss, email);
   if (!u) return {ok: true, sent: true};
   var props = PropertiesService.getScriptProperties(), rk = 'rate:' + u.email;
@@ -172,7 +178,7 @@ function sendLoginLink(ss, email) {
   r.n++; props.setProperty(rk, JSON.stringify(r));
   var code = newToken();
   props.setProperty('login:' + code, JSON.stringify({email: u.email, exp: Date.now() + LINK_MINUTES * 60000}));
-  var link = APP_URL + '#login=' + code;
+  var link = base + '#login=' + code;
   MailApp.sendEmail({
     to: u.email, name: 'Budget Tracker', subject: 'Your Budget Tracker sign-in link',
     body: 'Open this link on the phone you want to sign in on:\n\n' + link + '\n\nIt works once and expires in ' + LINK_MINUTES + ' minutes. If you did not ask for it, ignore this email.',
@@ -237,10 +243,10 @@ function entryUser(props, tok) {
   return {email: 'entry-' + L.id, name: L.name || 'Entry link', role: 'Entry', link: L.id};
 }
 function listEntryLinks(props) {
-  var all = props.getProperties(), list = [];
+  var all = props.getProperties(), list = [], base = appUrl();
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('elink:') !== 0) return;
-    try { var L = JSON.parse(all[k]); list.push({id: L.id, name: L.name, at: L.at, link: APP_URL + '#entry=' + k.slice(6)}); } catch (e) {}
+    try { var L = JSON.parse(all[k]); list.push({id: L.id, name: L.name, at: L.at, link: base + '#entry=' + k.slice(6)}); } catch (e) {}
   });
   return list.sort(function (a, b) { return a.at - b.at; });
 }
@@ -371,14 +377,16 @@ var NOTE_TYPES = {md: ['md', 'text/markdown'], html: ['html', 'text/html'], txt:
   mmd: ['mmd', 'text/plain'], ascii: ['txt', 'text/plain'], svg: ['svg', 'image/svg+xml']}; // Mermaid, ASCII diagram and SVG notes (Nov 2026)
 var NOTES_FOLDER = 'Budget Tracker notes';
 function setupNotes() {
+  if (!boundHere()) return notBoundLog('setupNotes');
   var ss = SpreadsheetApp.getActiveSpreadsheet(); ensureTabs(ss);
   Logger.log('Notes folder ready: ' + notesFolder().getUrl());
 }
+// Step 0: the folder is the NOTES_FOLDER_ID script property (set by setupTestCopy or keepThisSheet), never looked up by name.
 function notesFolder() {
-  var p = PropertiesService.getScriptProperties(), id = p.getProperty('notesFolder');
-  if (id) { try { var f0 = DriveApp.getFolderById(id); if (!f0.isTrashed()) return f0; } catch (e) {} }
-  var it = DriveApp.getFoldersByName(NOTES_FOLDER), f = it.hasNext() ? it.next() : DriveApp.createFolder(NOTES_FOLDER);
-  p.setProperty('notesFolder', f.getId());
+  var id = PropertiesService.getScriptProperties().getProperty('NOTES_FOLDER_ID');
+  if (!id) throw new Error('No notes folder set (NOTES_FOLDER_ID). Run setupTestCopy() or keepThisSheet() in the script editor.');
+  var f = DriveApp.getFolderById(id);
+  if (f.isTrashed()) throw new Error('The notes folder is in the Drive bin. Restore it from the bin.');
   return f;
 }
 function noteOwner(user) { return String((user && user.email) || 'owner').toLowerCase(); }
@@ -475,7 +483,7 @@ function noteOp(ss, op, user) {
   // ndelall: delete for everyone. The author may, and so may anyone it is shared with (the file goes to the Drive bin).
   var oldFile = at >= 0 ? String(r[at][4] || '') : '';
   if (op.t === 'ndel' || op.t === 'ndelall') {
-    if (oldFile) { try { DriveApp.getFileById(oldFile).setTrashed(true); } catch (e) {} }
+    binNoteFile(oldFile); // Step 0: only from this sheet's own notes folder
     if (at >= 0) sh.deleteRow(at + 2);
     prefsDrop(ss, id);
     return;
@@ -483,10 +491,11 @@ function noteOp(ss, op, user) {
   var n = op.note, type = NOTE_TYPES[n.type] ? n.type : 'txt', content = String(n.content == null ? '' : n.content), title = String(n.title || '').slice(0, 200);
   var name = noteFileName(title || content.split('\n')[0], type), file = null;
   if (at >= 0 && String(r[at][2]) === type && oldFile) { try { file = DriveApp.getFileById(oldFile); if (file.isTrashed()) file = null; } catch (e) { file = null; } }
+  if (file && !inNotesFolder(file)) file = file.makeCopy(name, notesFolder()); // Step 0: a file outside this sheet's notes folder is never written to; its copy is used from now on
   if (file) { file.setContent(content); if (file.getName() !== name) file.setName(name); }
   else {
     file = notesFolder().createFile(name, content, NOTE_TYPES[type][1]);
-    if (oldFile) { try { DriveApp.getFileById(oldFile).setTrashed(true); } catch (e) {} } // the type changed: new file, old one to the bin
+    binNoteFile(oldFile); // the type changed: new file, old one to the bin (Step 0: only from this sheet's own notes folder)
   }
   var preview = content.replace(/<[^>]*>/g, ' ').replace(/```[^\n]*/g, ' ').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '').replace(/\[( |x|X)\]\s+/g, '')
     .replace(/(\*\*|__|~~|`)/g, '').replace(/[ \t]*\n+[ \t]*/g, ' · ').replace(/\s+/g, ' ').trim().slice(0, 140);
@@ -817,6 +826,7 @@ function remDue(rem, now) {
 }
 // Runs on its own at 9 am, 3 pm and 9 pm.
 function remindTick() {
+  if (!boundHere()) return; // Step 0: not set up for this spreadsheet
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('KILLED')) return;
   var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return;
@@ -830,13 +840,14 @@ function remindTick() {
 }
 // Run this ONCE from the editor (choose setupReminders, then Run, and allow access). It creates the three daily checks.
 function setupReminders() {
+  if (!boundHere()) return notBoundLog('setupReminders');
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'remindTick') ScriptApp.deleteTrigger(t); });
   REM_HOURS.forEach(function (h) { ScriptApp.newTrigger('remindTick').timeBased().atHour(h).everyDays(1).inTimezone(tz()).create(); });
   var props = PropertiesService.getScriptProperties(); vapidKeys(props);
   Logger.log('Reminder checks set for ' + REM_HOURS.join(':00, ') + ':00 (' + tz() + '). Phones signed up for alerts: ' + pushSubs(props).length);
 }
 // Run from the editor to send a test alert to every phone that turned alerts on.
-function testReminder() { var r = pushAll(PropertiesService.getScriptProperties()); Logger.log('Sent to ' + r.sent + ', failed ' + r.failed); }
+function testReminder() { if (!boundHere()) return notBoundLog('testReminder'); var r = pushAll(PropertiesService.getScriptProperties()); Logger.log('Sent to ' + r.sent + ', failed ' + r.failed); }
 
 /* Web Push without a payload: POST to each phone's push address with a signed VAPID token. */
 function pushAll(props) {
@@ -868,7 +879,7 @@ function vapidKeys(props) {
 }
 function vapidJwt(keys, aud) {
   var enc = function (o) { return b64url(utf8Bytes(JSON.stringify(o))); };
-  var head = enc({typ: 'JWT', alg: 'ES256'}) + '.' + enc({aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: APP_URL});
+  var head = enc({typ: 'JWT', alg: 'ES256'}) + '.' + enc({aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: appUrl()});
   var sig = ecSign(BigInt('0x' + keys.d), utf8Bytes(head));
   return head + '.' + b64url(bigToBytes(sig[0]).concat(bigToBytes(sig[1])));
 }
@@ -930,12 +941,12 @@ function b64url(b) { return Utilities.base64EncodeWebSafe(signedBytes(b)).replac
    contact back. Rev is a counter: a phone asks for every row with a Rev above the last one it saw (its cursor).
    Two phones changing the same contact: the newer Updated time wins. Rows typed straight into the tab get an ID,
    Created, Updated and Rev the next time any phone does a full sync. */
-var CONTACTS_SHEET_ID = '1id_yHFGNqmjM1KZf-epryRAVmXHvEtsKnLN-ppf8pj8';
+// Step 0: the contacts spreadsheet is the CONTACTS_SHEET_ID script property: contactsId(), in the Step 0 section.
 var CT_TAB = 'Contacts', CT_META = '_contacts_meta';
 var CT_HEAD = ['ID', 'Name', 'Phones', 'Emails', 'Tags', 'Notes', 'Favourite', 'Created', 'Updated', 'Deleted', 'Rev'];
 var CT = {}; CT_HEAD.forEach(function (h, i) { CT[h] = i; });
 
-function ctBook() { return SpreadsheetApp.openById(CONTACTS_SHEET_ID); }
+function ctBook() { var id = contactsId(); if (!id) throw new Error('contacts_off'); return SpreadsheetApp.openById(id); }
 function ctSheets(book) {
   var sh = book.getSheetByName(CT_TAB);
   if (!sh) sh = book.insertSheet(CT_TAB);
@@ -953,6 +964,7 @@ function ctSheets(book) {
   return {sh: sh, meta: meta};
 }
 function contactsSync(c, user) {
+  if (!contactsId()) return {ok: false, error: 'contacts_off'}; // Step 0: no CONTACTS_SHEET_ID (or a test copy given the live one)
   var b = ctSheets(ctBook()), sh = b.sh, meta = b.meta;
   var cursor = Number(c.cursor) || 0;
   var changes = Array.isArray(c.changes) ? c.changes.slice(0, 3000) : [];
@@ -1041,6 +1053,138 @@ function ctStr(v, n) { return String(v == null ? '' : v).trim().slice(0, n); }
 function ctSafe(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v; }
 /* Run once from the editor (optional) to check the contacts spreadsheet can be reached. */
 function contactsSelfTest() {
+  if (!boundHere()) return notBoundLog('contactsSelfTest');
+  if (!contactsId()) return Logger.log('Contacts are off: set the CONTACTS_SHEET_ID script property (a test copy needs its own copy of the contacts spreadsheet).');
   var b = ctSheets(ctBook());
   Logger.log('Contacts rows: ' + Math.max(0, b.sh.getLastRow() - 1) + ', last rev: ' + b.meta.getRange('B1').getValue());
+}
+
+/* ---------- Step 0 (Dec 2026): which sheet this script serves ----------
+   The live sheet and its test copy (see TEST-COPY.md) run this same file, and a copied spreadsheet brings its script
+   with it. So nothing here may reach the live app's people, phones, notes or contacts by itself. Everything that ties
+   the script to one sheet is a Script Property, set once from the editor:
+   - setupTestCopy(), on a test copy: clears every property it inherited (sign-ins, phones, kill code, ...), copies the
+     note files into the test copy's own Drive folder and points the Notes tab at the copies.
+   - keepThisSheet(), on the LIVE sheet, only when Step 0 is merged into the live app: keeps every existing property and
+     adds the new ones from today's values.
+   Properties: BOUND_SHEET (the ID of the spreadsheet this script serves; until it matches, every request is answered
+   with setup_needed and the timed jobs do nothing), SHEET_MODE ('test' or 'live'), APP_URL (the app address used in
+   emailed links and push alerts), NOTES_FOLDER_ID (the only Drive folder whose files may be changed or binned) and
+   CONTACTS_SHEET_ID (the contacts spreadsheet; without it Contacts are off, and a test copy never opens the live one). */
+var LIVE_APP_URL = 'https://efrahdev.github.io/budget/';
+var TEST_APP_URL = 'https://efrahdev.github.io/new-budget/';
+var LIVE_CONTACTS_SHEET_ID = '1id_yHFGNqmjM1KZf-epryRAVmXHvEtsKnLN-ppf8pj8';
+var TEST_NOTES_FOLDER = 'Budget Tracker notes (TEST COPY)';
+var SETUP_KEY = 'SETUP_PROGRESS', SETUP_MS = 270000; // stop well before Apps Script's 6-minute limit
+
+function boundHere() {
+  try {
+    var b = PropertiesService.getScriptProperties().getProperty('BOUND_SHEET');
+    return !!b && b === SpreadsheetApp.getActiveSpreadsheet().getId();
+  } catch (e) { return false; }
+}
+function notBoundLog(what) {
+  Logger.log(what + ': not done. This script is not set up for this spreadsheet yet. Run setupTestCopy() on a test copy, or keepThisSheet() on the live sheet.');
+}
+// The app address for emailed links and push alerts. Today's live address only for a sheet bound by keepThisSheet.
+function appUrl() {
+  var p = PropertiesService.getScriptProperties();
+  return p.getProperty('APP_URL') || (p.getProperty('SHEET_MODE') === 'live' ? LIVE_APP_URL : '');
+}
+// The contacts spreadsheet, or '' when Contacts are off. A test copy never opens the live one.
+function contactsId() {
+  var p = PropertiesService.getScriptProperties(), id = String(p.getProperty('CONTACTS_SHEET_ID') || '').trim();
+  if (id === LIVE_CONTACTS_SHEET_ID && p.getProperty('SHEET_MODE') !== 'live') return '';
+  return id;
+}
+function inFolder(file, folderId) {
+  if (!folderId) return false;
+  var it = file.getParents();
+  while (it.hasNext()) if (it.next().getId() === folderId) return true;
+  return false;
+}
+// The write guard: a note file is changed or binned only while it sits in this sheet's own notes folder.
+function inNotesFolder(file) { return inFolder(file, PropertiesService.getScriptProperties().getProperty('NOTES_FOLDER_ID')); }
+function binNoteFile(fileId) {
+  if (!fileId) return;
+  try { var f = DriveApp.getFileById(fileId); if (inNotesFolder(f)) f.setTrashed(true); } catch (e) {}
+}
+
+/* Run on a TEST COPY of the spreadsheet (its name must contain TEST), from its own script editor: choose setupTestCopy,
+   then Run. Run it again until the log says "done": a big Notes tab is copied in parts. Safe to run again at any time.
+   It never changes, moves or bins the live note files: it only makes copies of them. */
+function setupTestCopy() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sheetId = ss.getId(), p = PropertiesService.getScriptProperties();
+  if (p.getProperty('BOUND_SHEET') === sheetId) {
+    if (p.getProperty('SHEET_MODE') === 'live') { Logger.log('Stopped: keepThisSheet() was run here, so this is the live sheet. setupTestCopy() is only for a test copy.'); return; }
+    Logger.log('done: this test copy is already set up.'); return;
+  }
+  if (!/\btest\b/i.test(ss.getName())) { Logger.log('Stopped: the spreadsheet name must contain TEST, for example "Budget Tracker data (TEST COPY)". This keeps setupTestCopy() off the live sheet.'); return; }
+  var pr = null;
+  try { pr = JSON.parse(p.getProperty(SETUP_KEY) || 'null'); } catch (e) { pr = null; }
+  if (!pr || pr.sheet !== sheetId) pr = null; // progress from another spreadsheet means nothing here
+  // 1. Every property this copy inherited goes, except the few this set-up owns. The live CONTACTS_SHEET_ID goes too.
+  var keep = {APP_URL: 1, SHEET_MODE: 1, CONTACTS_SHEET_ID: 1}, all = p.getProperties(), gone = 0;
+  if (pr) keep[SETUP_KEY] = 1;
+  Object.keys(all).forEach(function (k) {
+    if (keep[k] && !(k === 'CONTACTS_SHEET_ID' && String(all[k]).trim() === LIVE_CONTACTS_SHEET_ID)) return;
+    p.deleteProperty(k); gone++;
+  });
+  if (gone) Logger.log('Removed ' + gone + ' script properties this copy inherited (sign-ins, phones, keys, kill switch and the like).');
+  p.setProperty('SHEET_MODE', 'test');
+  p.setProperty('APP_URL', TEST_APP_URL);
+  // 2. The test copy's own notes folder, made once.
+  var folder = null;
+  if (pr && pr.folder) { try { folder = DriveApp.getFolderById(pr.folder); if (folder.isTrashed()) folder = null; } catch (e) { folder = null; } }
+  if (!folder) { folder = DriveApp.createFolder(TEST_NOTES_FOLDER); pr = {sheet: sheetId, folder: folder.getId(), next: 0, copied: 0, failed: 0}; }
+  p.setProperty(SETUP_KEY, JSON.stringify(pr));
+  // 3. A copy of every note file, in that folder; the Notes tab's "Drive file ID" column then points at the copies.
+  var sh = ss.getSheetByName('Notes'), total = sh ? Math.max(0, sh.getLastRow() - 1) : 0, t0 = Date.now();
+  while (pr.next < total) {
+    if (Date.now() - t0 > SETUP_MS) {
+      Logger.log('notes: more to copy (' + pr.next + ' of ' + total + ' rows done). Run setupTestCopy() again.'); return;
+    }
+    var cell = sh.getRange(pr.next + 2, 5), fid = String(cell.getValue() || '').trim();
+    if (fid) {
+      try {
+        var f = DriveApp.getFileById(fid);
+        if (!inFolder(f, pr.folder)) { var c = f.makeCopy(f.getName(), folder); cell.setNumberFormat('@').setValue(c.getId()); }
+        pr.copied++;
+      } catch (e) {
+        pr.failed++; // the row keeps the original's ID; the write guard in noteOp never changes or bins that file
+        Logger.log('notes: row ' + (pr.next + 2) + ' could not be copied (' + (e && e.message || e) + '). It still points at the original, which the app will not change.');
+      }
+    }
+    pr.next++;
+    p.setProperty(SETUP_KEY, JSON.stringify(pr));
+  }
+  // 4. Only now: the notes folder, then the binding (last, so a half-done set-up never answers the app).
+  p.setProperty('NOTES_FOLDER_ID', pr.folder);
+  p.deleteProperty(SETUP_KEY);
+  p.setProperty('BOUND_SHEET', sheetId);
+  Logger.log('done: ' + pr.copied + ' note file(s) copied to "' + TEST_NOTES_FOLDER + '"' + (pr.failed ? ', ' + pr.failed + ' could not be copied' : '') +
+    '. Contacts: ' + (contactsId() ? 'on.' : 'off (set the CONTACTS_SHEET_ID script property to your copy of the contacts spreadsheet).'));
+}
+
+/* LIVE SHEET ONLY, and only once, when Step 0 is merged into the live app (see HANDOFF.md, "Test copy (Step 0)").
+   Run it from the live sheet's script editor right after pasting this file, before deploying the new version.
+   It keeps every existing property (sign-ins, phones, kill code, keys) and only adds what this version needs, from
+   today's values: NOTES_FOLDER_ID (the folder the notes already live in), APP_URL and CONTACTS_SHEET_ID (the live
+   ones), SHEET_MODE = live, and BOUND_SHEET last. Never run it on a test copy: it refuses one it can recognise. */
+function keepThisSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sheetId = ss.getId(), p = PropertiesService.getScriptProperties();
+  if (p.getProperty('SHEET_MODE') === 'test' || p.getProperty(SETUP_KEY) || /\btest\b|^copy of/i.test(ss.getName())) {
+    Logger.log('Stopped: this looks like a test copy (its name, or setupTestCopy() was run here). keepThisSheet() is only for the live sheet.'); return;
+  }
+  if (!p.getProperty('NOTES_FOLDER_ID')) {
+    var f = null, old = p.getProperty('notesFolder');
+    if (old) { try { f = DriveApp.getFolderById(old); if (f.isTrashed()) f = null; } catch (e) { f = null; } }
+    if (!f) { var it = DriveApp.getFoldersByName(NOTES_FOLDER); f = it.hasNext() ? it.next() : DriveApp.createFolder(NOTES_FOLDER); }
+    p.setProperty('NOTES_FOLDER_ID', f.getId());
+  }
+  if (!p.getProperty('APP_URL')) p.setProperty('APP_URL', LIVE_APP_URL);
+  if (!p.getProperty('CONTACTS_SHEET_ID')) p.setProperty('CONTACTS_SHEET_ID', LIVE_CONTACTS_SHEET_ID);
+  p.setProperty('SHEET_MODE', 'live');
+  p.setProperty('BOUND_SHEET', sheetId);
+  Logger.log('done: this script now serves this sheet. Notes folder ' + p.getProperty('NOTES_FOLDER_ID') + ', app ' + p.getProperty('APP_URL') + '.');
 }
