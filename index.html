@@ -2362,7 +2362,10 @@ body[data-view="contacts"] main{padding:0}
       </div>
       <div class="chips gridchips wide" id="ePayChips" role="group" aria-label="Which one" hidden></div>
       <div id="ePayCardBox" hidden><span class="sublbl">Card being paid</span><div class="chips gridchips wide" id="ePayCardChips" role="group" aria-label="Card being paid"></div></div>
-      <div id="eInvBox" hidden><span class="sublbl">Into which investment</span><div class="chips gridchips wide" id="eInvChips" role="group" aria-label="Into which investment"></div></div>
+      <div id="eInvBox" hidden><span class="sublbl" id="eInvLbl">Into which investment</span><div class="chips gridchips wide" id="eInvChips" role="group" aria-labelledby="eInvLbl"></div></div>
+      <div id="eRdBox" hidden><span class="sublbl" id="eRdCostLbl">Amount originally put in</span>
+        <div id="eRdCost" class="tbox" role="textbox" aria-labelledby="eRdCostLbl" inputmode="decimal" enterkeyhint="done" autocorrect="off" spellcheck="false" data-placeholder="What you paid for the part you took out"></div>
+        <label class="ck-line" style="margin-top:6px"><input id="eRdAll" type="checkbox"> <span>Took it all out (nothing left in it)</span></label></div>
       <small id="ePayHint"></small>
     </div>
     <div class="field"><span id="eDateLbl">Date</span>
@@ -2883,7 +2886,18 @@ function loadCache() {
   stampOps();
 }
 const INV_PFX = 'inv:';
-const txnBody = t => { const inv = t.inv || (String(t.card || '').startsWith(INV_PFX) ? String(t.card).slice(INV_PFX.length) : ''); const b = ({id: t.id, date: t.date, amount: t.amount, cat: t.cat, acct: t.acct || '', note: t.note || '', member: t.member || '', tag: t.tag || '', at: t.at || Date.now(), refund: !!t.refund, card: t.card || ''}); b.card = inv ? '' : b.card; if (inv) b.inv = inv; return b; };
+/* Item 2: money back from an investment keeps two more figures beside the investment's id, in the same Card column:
+   "inv:<id>|<put in>|<taken off>" (what you originally put in for the part you took out, and how far the investment's
+   value went down). An older app keeps the whole text after "inv:" as the id and sends it back unchanged, so nothing is
+   lost on its phones; it just doesn't see the two figures. */
+const invSplit = s => { const p = String(s || '').split('|'), cost = p.length > 1 && p[1] !== '' ? +p[1] : NaN, take = p.length > 2 && p[2] !== '' ? +p[2] : NaN;
+  return {inv: p[0], cost: isFinite(cost) ? cost : null, take: isFinite(take) ? take : null}; };
+const invPack = t => INV_PFX + t.inv + (t.cost != null && isFinite(+t.cost) ? '|' + r2(+t.cost) + '|' + r2(t.take != null && isFinite(+t.take) ? +t.take : +t.cost) : '');
+const txnBody = t => { const raw = t.inv || (String(t.card || '').startsWith(INV_PFX) ? String(t.card).slice(INV_PFX.length) : ''), sp = invSplit(raw), inv = sp.inv;
+  const b = ({id: t.id, date: t.date, amount: t.amount, cat: t.cat, acct: t.acct || '', note: t.note || '', member: t.member || '', tag: t.tag || '', at: t.at || Date.now(), refund: !!t.refund, card: t.card || ''}); b.card = inv ? '' : b.card; if (inv) b.inv = inv;
+  const cost = sp.cost != null ? sp.cost : t.cost != null && t.cost !== '' && isFinite(+t.cost) ? +t.cost : null, take = sp.cost != null ? sp.take : t.take != null && t.take !== '' && isFinite(+t.take) ? +t.take : null;
+  if (inv && cost != null) { b.cost = cost; b.take = take != null ? take : cost; }
+  return b; };
 function dropTxn(id) { for (const d of Object.values(state.cycles)) if (d && d.txns && d.txns[id]) delete d.txns[id]; }
 function placeTxn(t) { const k = cycleKeyOf(t.date); const d = state.cycles[k] || (state.cycles[k] = {key: k, txns: {}}); d.txns = d.txns || {}; d.txns[t.id] = txnBody(t); }
 function applyLocal(op) {
@@ -2943,7 +2957,7 @@ async function flush() {
   // Nothing to send and a full copy fetched in the last 10 minutes: ask only "anything new?" (the server's version).
   const quick = !sent.length && Sync.rev && state.config && Date.now() - Sync.full < 10 * 60000;
   try {
-    const wire = wireOps(sent).map(o => o && o.t === 'txn' && o.txn && o.txn.inv ? Object.assign({}, o, {txn: Object.assign({}, o.txn, {card: INV_PFX + o.txn.inv})}) : o);
+    const wire = wireOps(sent).map(o => o && o.t === 'txn' && o.txn && o.txn.inv ? Object.assign({}, o, {txn: Object.assign({}, o.txn, {card: invPack(o.txn)})}) : o);
     const j = await call(wire, quick ? {since: Sync.rev} : {});
     const redo = redoOld(wire); // newer kinds of change an older script ignored: again, the old way (before the reply replaces this phone's copy)
     Sync.outbox.splice(0, sent.length); Sync.inFlight = 0;
@@ -3146,7 +3160,7 @@ const API = {
   async replaceAll(data) {
     const txns = [];
     // An investment link travels in the sheet's Card column as inv:<id>, exactly as flush() sends it.
-    for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) { const b = txnBody(Object.assign({}, t, {id})); txns.push(b.inv ? Object.assign({}, b, {card: INV_PFX + b.inv}) : b); }
+    for (const doc of Object.values(data.cycles || {})) for (const [id, t] of Object.entries((doc && doc.txns) || {})) if (t && t.date) { const b = txnBody(Object.assign({}, t, {id})); txns.push(b.inv ? Object.assign({}, b, {card: invPack(b)}) : b); }
     const op = {t: 'replace', config: clone(data.config), txns, balances: clone(data.balances || {}), cardfix: clone(data.cardfix || {})};
     if (data.rem) op.rem = clone(data.rem);
     if (Array.isArray(data.bases)) op.bases = clone(data.bases); // card baselines: in backups made since Phase 2
@@ -3195,7 +3209,7 @@ function ctx() {
   // a balance re-ties it. "After the record" = a later date, or the same day but entered after you recorded it.
   const live = {};
   c.accounts.forEach(a => { if (isLiveAcct(a) && latest[a.id]) live[a.id] = []; });
-  txns.forEach(t => { const a = t.inv && am[t.inv]; if (a && !a.pay && isInvest(t.cat, cm) && !live[a.id]) { if (!latest[a.id]) latest[a.id] = {v: 0, date: '', at: 0}; live[a.id] = []; } });
+  txns.forEach(t => { const a = t.inv && am[t.inv]; if (a && !a.pay && (isInvest(t.cat, cm) || isRedeem(t.cat, cm)) && !live[a.id]) { if (!latest[a.id]) latest[a.id] = {v: 0, date: '', at: 0}; live[a.id] = []; } });
   const today = todayStr();
   txns.forEach(t => moneyMoves(t, X).forEach(m => { const L = latest[m.id]; if (live[m.id] && m.v && countsLive(t, L, today)) live[m.id].push({t, v: m.v}); }));
   Object.entries(live).forEach(([id, moves]) => {
@@ -3248,6 +3262,7 @@ function moneyMoves(t, X) {
   if (ty === 'Expense') return [{id, v: t.refund ? amt : -amt}];
   if (pay) return [{id, v: -amt}];
   if (isInvest(t.cat, X.cm) && t.inv) return t.inv === id ? [] : [{id, v: -amt}, {id: t.inv, v: amt}]; // bank → investment
+  if (isRedeem(t.cat, X.cm) && t.inv) { if (t.inv === id) return []; const tk = rdTake(t); return tk ? [{id, v: amt}, {id: t.inv, v: -tk}] : [{id, v: amt}]; } // investment → bank (item 2)
   if (isAtm(t.cat, X.cm)) { // cash out of a bank into cash in hand
     const cash = X.cashMain ? X.cashMain.id : '';
     if (id === cash || (X.am[id] && X.am[id].cls === 'Cash')) return [];
@@ -3260,7 +3275,7 @@ function cycleTotals(list, X) {
   (list || []).forEach(t => {
     const ty = X.typeOf(t);
     if (ty === 'Income') inc += t.amount;
-    else if (ty === 'Transfer') trf += t.amount;
+    else if (ty === 'Transfer') { trf += t.amount; if (isRedeem(t.cat, X.cm)) inc += rdProfit(t); } // item 2: only the profit (or loss) is income
     else { const v = t.refund ? -t.amount : t.amount; exp += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
       const g = (X.cm[t.cat] && X.cm[t.cat].group) || 'Discretionary'; byGroup[g] = (byGroup[g] || 0) + v; }
   });
@@ -3594,11 +3609,11 @@ function renderEntries(X) {
   const html = groups.map(({d, day}) => { const dt = parseYmd(d), spent = cycleTotals(day, X).exp, wd = WDAYS[dt.getDay()];
     return `<div class="eday"><div class="eday-h"><span>${wd[0].toUpperCase() + wd.slice(1, 3)}, ${dt.getDate()} ${MON[dt.getMonth()]}</span>${Math.abs(spent) > 0.5 ? `<span class="num">${rs(spent)}</span>` : ''}</div>${day.map(t => {
       const ty = X.typeOf(t), c = X.cm[t.cat];
-      const meta = [t.note, cardInfo(t, X), t.acct === 'cash' ? 'Cash' : X.am[t.acct] && X.am[t.acct].name, t.member].filter(Boolean).map(esc).join(' · ');
+      const rd = isRedeem(t.cat, X.cm), meta = [t.note, cardInfo(t, X), t.acct === 'cash' ? 'Cash' : invRoute(t, X) || X.am[t.acct] && X.am[t.acct].name, rd ? rdGainText(t) : '', t.member].filter(Boolean).map(esc).join(' · ');
       return `<button class="erow" type="button" data-act="edit" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}">${catIco(c)}
-        <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${(tg => tg.length ? ` <span class="etags">${tg.map(esc).join(' · ')}</span>` : '')([isSched(t) && 'Scheduled', ty === 'Transfer' && 'Transfer', t.refund && 'Refund', t.tag].filter(Boolean))}</span>
+        <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${(tg => tg.length ? ` <span class="etags">${tg.map(esc).join(' · ')}</span>` : '')([isSched(t) && 'Scheduled', ty === 'Transfer' && 'Transfer', t.refund && !rd && 'Refund', t.tag].filter(Boolean))}</span>
         <span class="t2">${meta || '&nbsp;'}</span></span>
-        <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`; }).join('')}</div>`; }).join('');
+        <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' || rd ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`; }).join('')}</div>`; }).join('');
   paint($('#entriesBody'), `<div class="card ledger">${html || `<div class="empty">No entries match. ${(fc.value || ft || q || fp.value) ? 'Clear the filters to see everything in ' + cycleLabel(state.cur) + '.' : 'Tap + to add one.'}</div>`}
     ${list.length ? `<div class="foot"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span><span>Spent <b class="num">${rs(T.exp)}</b></span><span>Income <b class="num">${rs(T.inc)}</b></span><span>Moved between accounts <b class="num">${rs(T.trf)}</b></span></div>` : ''}</div>`);
 }
@@ -5517,11 +5532,18 @@ const W$ = {stack: []};
 const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 const ymdLabel = d => fmtDate(d);
 // An entry as a line: tap it to edit the entry.
+// Where an investment entry's money went: "HDFC Arhaan → PPF" for money put in, "PPF → HDFC Arhaan" for money back (item 2).
+function invRoute(t, X) {
+  if (!t.inv || !X.am[t.inv]) return '';
+  const bank = (X.am[t.acct] || {}).name || '', inv = X.am[t.inv].name;
+  return isRedeem(t.cat, X.cm) ? [inv, bank ? '→ ' + bank : ''].filter(Boolean).join(' ') : [bank, '→ ' + inv].filter(Boolean).join(' ');
+}
+const rdGainText = t => { const g = rdProfit(t); return Math.abs(g) < 0.005 ? 'no profit or loss' : (g > 0 ? 'profit ' : 'loss ') + rs(Math.abs(g)); };
 function entLine(t, X, v) {
   // A bank-to-investment entry reads "HDFC Arhaan → PPF" (P2.12: the arrow was lost to operator order).
-  const c = X.cm[t.cat], how = t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash'
-    : [(X.am[t.acct] || {}).name || '', t.inv && X.am[t.inv] ? '→ ' + X.am[t.inv].name : ''].filter(Boolean).join(' ');
-  return {label: t.note || (c ? c.name : 'Unlisted'), sub: [fmtDM(t.date), isSched(t) ? 'scheduled' : '', t.note && c ? c.name : '', how, t.refund ? 'refund' : ''].filter(Boolean).join(' · '), v, t};
+  const c = X.cm[t.cat], rd = isRedeem(t.cat, X.cm), how = t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash'
+    : invRoute(t, X) || (X.am[t.acct] || {}).name || '';
+  return {label: t.note || (c ? c.name : 'Unlisted'), sub: [fmtDM(t.date), isSched(t) ? 'scheduled' : '', t.note && c ? c.name : '', how, rd ? rdGainText(t) : t.refund ? 'refund' : ''].filter(Boolean).join(' · '), v, t};
 }
 const byDateDesc = (a, b) => a.date === b.date ? (b.at || 0) - (a.at || 0) : (a.date < b.date ? 1 : -1);
 function spendLines(list, X) { return list.slice().sort(byDateDesc).map(t => entLine(t, X, t.refund ? -t.amount : t.amount)); }
@@ -5589,7 +5611,12 @@ function whyBuild(k) {
   const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id], key), 0);
   if (kind === 'ov-inc') {
     const xs = list.filter(t => X.typeOf(t) === 'Income').sort(byDateDesc).map(t => entLine(t, X, t.amount));
-    return {title: 'Income', head: cl, value: rs(T.inc), sections: [{title: 'Money received', lines: xs.length ? xs : [{label: 'No income entries in ' + cl, text: ''}], total: {label: 'Income', v: T.inc}}]};
+    // Item 2: money back from an investment adds only its profit (or takes off its loss); the rest was yours already.
+    const gs = list.filter(t => X.typeOf(t) === 'Transfer' && isRedeem(t.cat, X.cm) && Math.abs(rdProfit(t)) >= 0.005).sort(byDateDesc)
+      .map(t => Object.assign(entLine(t, X, rdProfit(t)), {label: (rdProfit(t) > 0 ? 'Profit on ' : 'Loss on ') + ((X.am[t.inv] || {}).name || (X.cm[t.cat] || {}).name || 'an investment'),
+        sub: [fmtDM(t.date), 'received ' + rs(t.amount) + ' − put in ' + rs(rdCost(t)), t.note].filter(Boolean).join(' · ')}));
+    const all = xs.concat(gs);
+    return {title: 'Income', head: cl, value: rs(T.inc), sections: [{title: gs.length ? 'Money received and investment profit' : 'Money received', lines: all.length ? all : [{label: 'No income entries in ' + cl, text: ''}], total: {label: 'Income', v: T.inc}}]};
   }
   if (kind === 'ov-exp') {
     const xs = cats.filter(c => T.byCat[c.id]).map(c => ({label: c.name, sub: list.filter(t => t.cat === c.id).length + ' entries · ' + (STATUS_WORD[catStatus(c, T.byCat[c.id], key)] || '').toLowerCase(), v: T.byCat[c.id], sub2: '', k: 'ov-cat:' + c.id + sfx}));
@@ -6234,7 +6261,7 @@ function stpMark(ev) {
 }
 ['input', 'change', 'click'].forEach(t => document.addEventListener(t, stpMark, true));
 // What a Transfer category does (its role, P2.1). Only these roles change money; cardadj is made by the card sheet.
-const ROLE_OPTS = [['', 'Other transfer'], ['cardpay', 'Card bill payment'], ['atm', 'ATM cash (bank to cash in hand)'], ['invest', 'Investment']];
+const ROLE_OPTS = [['', 'Other transfer'], ['cardpay', 'Card bill payment'], ['atm', 'ATM cash (bank to cash in hand)'], ['invest', 'Investment'], ['redeem', 'Money back from an investment']];
 const srCatSub = c => c.type + (c.type === 'Transfer' && c.role && c.role !== 'cardadj' ? ' · ' + ((ROLE_OPTS.find(o => o[0] === c.role) || [])[1] || c.role).replace(/ \(.*\)$/, '').toLowerCase() : '') + (c.short && c.short !== c.name ? ' · button “' + c.short + '”' : '');
 const srAccSub = a => [a.owner, a.cls, a.liquid ? 'liquid' : '', a.counted === false ? 'not counted' : ''].filter(Boolean).join(' · ');
 // Live check under the starting figures: what the card will owe, and which entries are left out or added on top.
@@ -6727,7 +6754,7 @@ function dcGoneItems(X) {
 function dcRoleList(cfg, ok) {
   if (ok.has('roles')) return [];
   return (cfg.categories || []).filter(c => c && c.type === 'Transfer' && c.role !== 'cardadj')
-    .map(c => ({cat: c, role: ['cardpay', 'atm', 'invest'].includes(c.role) ? c.role : c.id === 'cardpay' || c.id === 'atm' || c.id === 'invest' ? c.id : ''}));
+    .map(c => ({cat: c, role: ['cardpay', 'atm', 'invest', 'redeem'].includes(c.role) ? c.role : ['cardpay', 'atm', 'invest', 'redeem'].includes(c.id) ? c.id : ''}));
 }
 // Card adjustments dated after today (§3.5): an old "owed now" one dated on a coming Stmt Date counts only from then.
 function dcAdjItems(X, ok, today) {
@@ -6748,7 +6775,7 @@ function dataCheck(X) {
   r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.nolink.length + r.phone.n;
   return (X._dc = dataCheck.last = r);
 }
-const DC_ROLE = {cardpay: 'Card bill payment', atm: 'ATM cash (bank to cash in hand)', invest: 'Investment', '': 'Other transfer'};
+const DC_ROLE = {cardpay: 'Card bill payment', atm: 'ATM cash (bank to cash in hand)', invest: 'Investment', redeem: 'Money back from an investment', '': 'Other transfer'};
 const dcFailText = c => c === 'offline' ? 'this phone was offline' : c === 'no_answer' ? "the sheet's script didn't answer" : c === 'bad_reply' ? "the answer wasn't from the New Budget script"
   : c === 'setup_needed' ? "the sheet's script isn't set up yet" : c === 'no_script' ? 'this app has no script address' : 'the sheet said “' + c + '”';
 function dcSec(title, hint, body) { return `<section class="card ck-wrap dcsec"><div class="sec-h"><h2>${esc(title)}</h2>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>${body}</section>`; }
@@ -6977,10 +7004,51 @@ function cardName(id) { if (!id) return ''; const c = cardList().find(x => x.id 
 const INV_CLASSES = ['FD', 'Bond', 'Retirement', 'Equity', 'ETF', 'Gold', 'Other'];
 const isInvest = (catId, cm) => { const c = cm[catId]; return !!c && c.type === 'Transfer' && (c.role === 'invest' || c.id === 'invest'); };
 const invAccts = () => state.config.accounts.filter(a => !a.pay && INV_CLASSES.includes(a.cls));
+/* Item 2: money back from an investment (a sale, a redemption, an FD that matured) is one Transfer entry of role
+   "redeem": from the investment into a bank. You type what you received (the amount, R) and what you originally put in
+   for the part you took out (C).
+   - The bank goes up by R, once (moneyMoves).
+   - R − C is profit (a loss when negative) and counts as income in the entry's month (cycleTotals). The R itself is a
+     transfer, so the bank is not moved twice and nothing counts as spending.
+   - The investment goes down by "take", worked out when you save and kept with the entry (redeemPlan). It goes down by
+     the same SHARE of its value as C is of the money still in it at cost: take = value × C ÷ money in at cost. So it ends
+     right whether or not you updated its value before the sale: never updated (value 50,000, put in 50,000), selling all
+     of it takes 50,000; updated to 60,000 first, selling all of it takes 60,000. Either way it ends at 0, and selling half
+     leaves half of whatever it was worth. "Took it all out" empties it whatever the figures say (for an investment you
+     had before you started tracking, whose first balance already held some profit). */
+const isRedeem = (catId, cm) => { const c = cm && cm[catId]; return !!c && c.type === 'Transfer' && (c.role === 'redeem' || c.id === 'redeem'); };
+const rdCost = t => t.cost != null && t.cost !== '' && isFinite(+t.cost) ? +t.cost : +t.amount || 0;
+const rdTake = t => t.take != null && t.take !== '' && isFinite(+t.take) ? +t.take : rdCost(t);
+const rdProfit = t => r2((+t.amount || 0) - rdCost(t));
+// Money still in an investment at cost: a balance recorded before its first entry (what you had before tracking), plus
+// money put in, less what earlier sales took out at cost. Scheduled entries (dated after today) wait for their day.
+function invCost(X, invId, skipId) {
+  const today = todayStr(), own = X.txns.filter(t => t.inv === invId && t.id !== skipId && !isSched(t, today) && (isInvest(t.cat, X.cm) || isRedeem(t.cat, X.cm)));
+  const first = own.reduce((d, t) => !d || t.date < d ? t.date : d, '');
+  const s0 = X.snaps.find(s => s.values && typeof s.values[invId] === 'number');
+  let B = s0 && (!first || s0.date < first) ? +s0.values[invId] : 0;
+  own.forEach(t => { B += isInvest(t.cat, X.cm) ? +t.amount || 0 : -rdCost(t); });
+  return r2(Math.max(0, B));
+}
+// How far an investment goes down for one sale: {V: its value before, B: money in at cost, take, left}. skipId leaves out
+// the entry being edited, so editing it works from the value it had before.
+function redeemPlan(X, invId, cost, all, skipId) {
+  const L = X.latest[invId]; let V = L ? L.v : 0;
+  if (skipId && L && L.moves) L.moves.forEach(m => { if (m.t.id === skipId) V = r2(V - m.v); });
+  const B = invCost(X, invId, skipId), C = Math.max(0, +cost || 0);
+  let take = 0;
+  if (V > 0) take = all || (B > 0 && C >= B - 1) ? V : B > 0 ? Math.min(V, V * C / B) : Math.min(C, V);
+  take = r2(Math.max(0, take));
+  return {V, B, take, left: r2(V - take)};
+}
 function ensureInvestCat() {
   if (!state.config || state.dirty || !(Sync.me && Sync.me.role === 'Owner')) return;
-  if (state.config.categories.some(c => c.role === 'invest' || c.id === 'invest')) return;
-  const cfg = clone(state.config); cfg.categories.push({id: 'invest', name: 'Investment', type: 'Transfer', role: 'invest', group: '', budget: 0}); API.saveConfig(cfg);
+  const has = r => state.config.categories.some(c => c.role === r || c.id === r);
+  if (has('invest') && has('redeem')) return;
+  const cfg = clone(state.config);
+  if (!has('invest')) cfg.categories.push({id: 'invest', name: 'Investment', type: 'Transfer', role: 'invest', group: '', budget: 0});
+  if (!has('redeem')) cfg.categories.push({id: cfg.categories.some(c => c.id === 'redeem') ? newId() : 'redeem', name: cfg.categories.some(c => /^investment redeemed$/i.test(c.name || '')) ? 'Money back from investment' : 'Investment redeemed', type: 'Transfer', role: 'redeem', group: '', budget: 0});
+  API.saveConfig(cfg);
 }
 /* One-time settings updates, made once on the Owner's phone after a fresh copy has come from the sheet, each logged in
    config.migrations so it never runs twice. Each one copies today's behaviour exactly. Returns the changed copy, or null.
@@ -7611,17 +7679,19 @@ function cashInHand(X) {
 }
 function renderPay() {
   if (!state.config) return;
-  const X = ctx(), cat = $('#eCat').value, c = X.cm[cat], ty = (c && c.type) || 'Expense', pay = isCardPay(cat, X.cm), inv = isInvest(cat, X.cm), date = $('#eDate').value;
-  if ((pay || inv) && payMode !== 'bank') payMode = 'bank'; // card bill or investment: the money leaves a bank account // paying a card bill: the money leaves a bank account
-  $('#ePayLbl').textContent = pay || inv ? 'Paid from' : ty === 'Income' ? 'Received in' : ty === 'Transfer' ? 'From' : 'Paid with';
-  document.querySelectorAll('#ePaySeg .segb').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === payMode)); b.hidden = (pay || inv) && b.dataset.v !== 'bank'; });
-  $('#ePaySeg').classList.toggle('seg3', !pay && !inv);
+  const X = ctx(), cat = $('#eCat').value, c = X.cm[cat], ty = (c && c.type) || 'Expense', pay = isCardPay(cat, X.cm), rd = isRedeem(cat, X.cm), inv = isInvest(cat, X.cm), date = $('#eDate').value;
+  const bankOnly = pay || inv || rd;
+  if (bankOnly && payMode !== 'bank') payMode = 'bank'; // card bill or investment: the money leaves (or, money back, comes into) a bank account
+  $('#ePayLbl').textContent = rd ? 'Into' : pay || inv ? 'Paid from' : ty === 'Income' ? 'Received in' : ty === 'Transfer' ? 'From' : 'Paid with';
+  $('#eAmtLbl').textContent = rd ? 'Amount received' : 'Amount';
+  document.querySelectorAll('#ePaySeg .segb').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === payMode)); b.hidden = bankOnly && b.dataset.v !== 'bank'; });
+  $('#ePaySeg').classList.toggle('seg3', !bankOnly);
   let banks = payBanks(), cards = cardList();
   // Keep an entry's own account/card selectable when editing, even if it is not in today's lists.
   if (payAcct && !banks.some(a => a.id === payAcct) && X.am[payAcct] && payAcct !== 'cash') banks = [X.am[payAcct]].concat(banks);
   if (payCard && !cards.some(k => k.id === payCard)) cards = [{id: payCard, name: cardName(payCard) || 'Removed card'}].concat(cards);
   const pref = readPref();
-  if ((payMode === 'bank' || pay) && !banks.some(a => a.id === payAcct)) payAcct = (banks.find(a => a.id === pref.bank) || banks[0] || {}).id || '';
+  if ((payMode === 'bank' || pay || rd) && !banks.some(a => a.id === payAcct)) payAcct = (banks.find(a => a.id === pref.bank) || banks[0] || {}).id || '';
   if ((payMode === 'card' || pay) && !cards.some(k => k.id === payCard)) payCard = (cards.find(k => k.id === pref.card) || cards[0] || {}).id || '';
   const chip = (id, label, act, on) => `<button type="button" class="chipb" data-act="${act}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
   const pc = $('#ePayChips'), keep = pc.dataset.mode === payMode ? pc.scrollLeft : 0;
@@ -7633,17 +7703,19 @@ function renderPay() {
   paint($('#ePayCardChips'), pay ? cards.map(k => chip(k.id, k.name, 'e-cardpick', k.id === payCard)).join('') : '');
   let invs = invAccts();
   if (payInv && !invs.some(a => a.id === payInv) && X.am[payInv]) invs = [X.am[payInv]].concat(invs);
-  if (inv && !invs.some(a => a.id === payInv)) payInv = (invs.find(a => a.id === pref.inv) || invs[0] || {}).id || '';
-  $('#eInvBox').hidden = !inv;
-  paint($('#eInvChips'), inv ? invs.map(a => chip(a.id, a.name, 'e-invpick', a.id === payInv)).join('') : '');
+  if ((inv || rd) && !invs.some(a => a.id === payInv)) payInv = (invs.find(a => a.id === pref.inv) || invs[0] || {}).id || '';
+  $('#eInvBox').hidden = !(inv || rd); $('#eRdBox').hidden = !rd;
+  $('#eInvLbl').textContent = rd ? 'From which investment' : 'Into which investment';
+  paint($('#eInvChips'), inv || rd ? invs.map(a => chip(a.id, a.name, 'e-invpick', a.id === payInv)).join('') : '');
   let h = '';
   const card = cards.find(k => k.id === payCard), invA = X.am[payInv];
   if (!payMode) h = 'Payment not recorded for this entry. Tap Cash, Bank or Card to set it.';
   else if (payMode === 'cash' && !pay) h = acctHint(X, X.res('cash'), 'Cash in hand');
   else if (payMode === 'bank' && !banks.length) h = "No bank accounts yet. Add them in the vault's Savings accounts.";
-  else if (payMode === 'bank' && !pay && !inv && payAcct) h = acctHint(X, X.res(payAcct));
+  else if (payMode === 'bank' && !pay && !inv && !rd && payAcct) h = acctHint(X, X.res(payAcct));
   else if ((payMode === 'card' || pay) && !cards.length) h = "No cards yet. Add them in the vault's Credit cards.";
-  else if (inv && !invs.length) h = 'No investments yet. Add them in Setup → Accounts (kind FD, Bond, Equity, ETF, Gold, Retirement or Other).';
+  else if ((inv || rd) && !invs.length) h = 'No investments yet. Add them in Setup → Accounts (kind FD, Bond, Equity, ETF, Gold, Retirement or Other).';
+  else if (rd) h = invA ? rdHint(X, invA, date) + (payAcct ? ' ' + acctHint(X, X.res(payAcct)) : '') : 'Choose the investment the money came from.';
   else if (inv) h = invA ? 'Moves money into ' + invA.name + '. A transfer, so not counted as spending.' + (X.latest[invA.id] ? ' ' + invA.name + ' now: ' + rs(X.latest[invA.id].v) + '.' : '') + (payAcct ? ' ' + acctHint(X, X.res(payAcct)) : '') : 'Choose the investment.';
   else if (pay) h = card ? 'Reduces what you owe on ' + card.name + '. A transfer, so not counted as spending.' + (payAcct ? ' ' + acctHint(X, X.res(payAcct)) : '') : 'Choose the card you are paying.';
   else if (payMode === 'card' && card && card.stmtDay && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -7651,10 +7723,20 @@ function renderPay() {
     h = 'Stmt Date ' + fmtDate(sd) + ' · Pay By ' + fmtDate(dueOf(card, sd)) + '.';
   }
   // Item 1: a bank that can move no balance is said in red, and Save asks once more (saveEntry).
-  const nm = !isEntry() && (payMode === 'bank' || pay || inv) && payAcct ? bankNoMove(X, X.res(payAcct)) : '';
+  const nm = !isEntry() && (payMode === 'bank' || bankOnly) && payAcct ? bankNoMove(X, X.res(payAcct)) : '';
   $('#ePayHint').textContent = h; $('#ePayHint').hidden = !h; $('#ePayHint').classList.toggle('nomove', !!nm);
   $('#eRefundLbl').textContent = ty === 'Transfer' && !pay && !inv ? 'Money coming in (e.g. a loan repaid to you), not going out' : 'This is a refund (reduces spending in its category)';
+  $('#eRefund').parentElement.hidden = inv || rd; // an investment entry already says which way the money goes
   pc.scrollLeft = keep; chipsShow(pc); chipsShow($('#ePayCardChips')); chipsShow($('#eInvChips'));
+}
+// Item 2: what money back from an investment does, worked out from the figures typed so far.
+function rdHint(X, invA, date) {
+  const R = entryAmount($('#eAmt').value), C = entryAmount($('#eRdCost').value), base = 'Money back from ' + invA.name + ': a transfer, so not counted as spending.';
+  if (!isFinite(R) || R <= 0 || !isFinite(C) || C < 0) return base + ' Type the amount received and what you originally put in.';
+  if (isEntry()) return base + ' ' + (R - C >= 0 ? 'Profit ' + rs(R - C) : 'Loss ' + rs(C - R)) + ' counts as income.';
+  const P = redeemPlan(X, invA.id, C, $('#eRdAll').checked, editing && editing.id), g = r2(R - C);
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? cycleLabel(cycleKeyOf(date)) : 'its month';
+  return base + ' ' + invA.name + ': ' + rs(P.V) + ' → ' + rs(P.left) + '. ' + (Math.abs(g) < 0.005 ? 'No profit or loss.' : (g > 0 ? 'Profit ' + rs(g) : 'Loss ' + rs(-g)) + ' counts in ' + when + ' income.');
 }
 // One line on what the chosen account holds now, or why an entry will not move it.
 function acctHint(X, id, label) {
@@ -7863,7 +7945,10 @@ function focusBox(el) { // focus with the cursor at the end
   if (!el) return; el.focus();
   try { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {}
 }
-['eAmt', 'eNote', 'eMember', 'eTag'].forEach(id => makeTextBox($('#' + id)));
+['eAmt', 'eNote', 'eMember', 'eTag', 'eRdCost'].forEach(id => makeTextBox($('#' + id)));
+// Item 2: money back from an investment: the line under Paid with shows the investment before → after and the profit.
+['#eAmt', '#eRdCost'].forEach(sel => $(sel).addEventListener('input', () => { if (state.config && isRedeem($('#eCat').value, ctx().cm)) renderPay(); }));
+$('#eRdAll').addEventListener('change', () => { if (state.config) renderPay(); });
 noAutofill(document.body); // the boxes already on the page (search, restore backup)
 // Tapping a box's label puts the cursor in the box, like a normal form. Only the label itself: a stray tap on the empty
 // space around the calculator keys or the "= ₹…" line must never bring the keyboard up.
@@ -7915,7 +8000,7 @@ function impactLines(oldT, newT, X0, X1) {
     const a = X1.am[id], L = X1.latest[id], d = (S1['a:' + id] || 0) - (S0['a:' + id] || 0);
     if (!a) { warn.push(id === 'cash' ? 'Cash in hand is not tracked: add an account of kind Cash in Setup → Accounts.' : 'That account no longer exists, so no balance moved.'); return; }
     if (a.pay) { warn.push(a.name + ' is not linked to a Wealth account, so no balance moved. Link it in Setup → Accounts.'); return; }
-    if (!isLiveAcct(a)) return;
+    if (!isLiveAcct(a) && !(L && L.moves)) return; // an investment moves with its own entries (put in, money back)
     if (!L) { warn.push(a.name + ' has no balance yet. Record one in Wealth and every entry from then on moves it.'); return; }
     if (Math.abs(d) > 0.004) { out.push(a.name + ': ' + rs(S0['a:' + id] || 0) + ' → ' + rs(S1['a:' + id])); return; }
     const later = uses.find(u => u.X === X1 && u.v && isSched(u.t));
@@ -7959,7 +8044,12 @@ function openEntry(t) {
   const startCat = t ? t.cat : (pref.cat && X.cm[pref.cat] ? pref.cat : (state.config.categories[0] || {}).id || '');
   $('#eNote').value = t ? t.note || '' : ''; $('#eMember').value = t ? t.member || '' : ''; $('#eTag').value = t ? t.tag || '' : '';
   $('#eRefund').checked = !!(t && t.refund);
-  $('#eMore').open = !!(t && (t.member || t.tag || t.refund));
+  const rdT = !!t && isRedeem(t.cat, X.cm);
+  $('#eMore').open = !!(t && (t.member || t.tag || (t.refund && !rdT)));
+  // Item 2: an edited sale shows what was put in; "Took it all out" is ticked if it emptied the investment.
+  $('#eRdCost').value = rdT ? String(rdCost(t)) : '';
+  $('#eRdAll').checked = rdT && !!t.inv && (P => P.V > 0.004 && rdTake(t) >= P.V - 0.5)(redeemPlan(X, t.inv, rdCost(t), false, t.id));
+  $('#eRdAll').dataset.was = String($('#eRdAll').checked);
   // How it was paid. New entries start on Cash; an edited entry shows what it was.
   payAcct = ''; payCard = ''; payInv = t && t.inv || '';
   if (!t) payMode = 'bank';
@@ -7998,9 +8088,18 @@ async function saveEntry(again) {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('Choose a date.');
   if (!cat) return fail('Tap a category.');
-  const pay = isCardPay(cat, X.cm), inv = isInvest(cat, X.cm);
-  let acct = '', card = '', invTo = '';
+  const pay = isCardPay(cat, X.cm), inv = isInvest(cat, X.cm), rd = isRedeem(cat, X.cm);
+  let acct = '', card = '', invTo = '', rdC = null, rdTk = null;
   if (inv) { if (!payInv) return fail('Choose the investment (add them in Setup → Accounts).'); if (!payAcct) return fail('Choose the bank account the money went from.'); acct = payAcct; invTo = payInv; }
+  else if (rd) { // item 2: from an investment into a bank
+    if (!payInv) return fail('Choose the investment the money came from (add them in Setup → Accounts).');
+    if (!payAcct) return fail('Choose the bank account the money went into.');
+    rdC = entryAmount($('#eRdCost').value);
+    if (!isFinite(rdC) || rdC < 0) return fail('Type the amount you originally put in for what you took out, like 50000.', $('#eRdCost'));
+    rdC = r2(rdC); rdTk = redeemPlan(X, payInv, rdC, $('#eRdAll').checked, editing && editing.id).take;
+    // An edit that changes none of the figures keeps how far the investment went down when it was saved.
+    if (editing && isRedeem(editing.cat, X.cm) && editing.inv === payInv && Math.abs(rdCost(editing) - rdC) < 0.005 && Math.abs((+editing.amount || 0) - amt) < 0.005 && editing.take != null && String($('#eRdAll').checked) === $('#eRdAll').dataset.was) rdTk = rdTake(editing);
+    acct = payAcct; invTo = payInv; }
   else if (pay) { if (!payCard) return fail('Choose the card you are paying.'); if (!payAcct) return fail('Choose the bank account you paid from.'); acct = payAcct; card = payCard; }
   else if (payMode === 'cash') acct = 'cash';
   else if (payMode === 'bank') { if (!payAcct) return fail("Choose the bank account (add accounts in the vault's Savings accounts)."); acct = payAcct; }
@@ -8015,8 +8114,9 @@ async function saveEntry(again) {
       : nm === 'nobal' ? 'This account has no balance recorded yet, so no balance will move. Record one in Wealth, or tap Save anyway.' : 'This account’s balance does not move with entries. Tap Save anyway to save it.');
   }
   const t = {id: editing ? editing.id : newId(), date, amount: amt, cat, acct, card, note: $('#eNote').value.trim(),
-    member: $('#eMember').value.trim(), tag: $('#eTag').value.trim(), at: editing ? (editing.at || 1) : Date.now(), refund: inv ? false : refund}; // an old entry with no Created at stays old when edited
+    member: $('#eMember').value.trim(), tag: $('#eTag').value.trim(), at: editing ? (editing.at || 1) : Date.now(), refund: inv ? false : rd ? true : refund}; // an old entry with no Created at stays old when edited
   if (invTo) t.inv = invTo;
+  if (rd) { t.cost = rdC; t.take = rdTk; } // refund stays on, so an older app also moves the bank up (its "money coming in" rule)
   const wasEditing = editing, oldT = wasEditing ? (X.txns.find(x => x.id === wasEditing.id) || wasEditing) : null;
   if (isEntry()) state.mine[t.id] = 1;
   try { await API.putTxn(t, wasEditing ? wasEditing._doc : null); } catch (e) { return fail(writeErr(e)); }
@@ -8027,7 +8127,7 @@ async function saveEntry(again) {
   impactToast(k === state.cur ? 'Saved' : 'Saved in ' + cycleLabel(k), oldT, t, X); buzz(12);
   // Save & add another: the cursor goes back to Amount only if you were typing (keyboard up) or have a mouse. A phone whose
   // keyboard you already put away stays quiet.
-  if (again) { $('#eAmt').value = ''; $('#eAmtCalc').textContent = ''; $('#eNote').value = ''; $('#eRefund').checked = false; err.hidden = true; remFill({on: false}); renderPay(); if (keyboardUp() || !coarse.matches) focusBox($('#eAmt')); else dropKeyboard(); }
+  if (again) { $('#eAmt').value = ''; $('#eAmtCalc').textContent = ''; $('#eNote').value = ''; $('#eRefund').checked = false; $('#eRdCost').value = ''; $('#eRdAll').checked = false; err.hidden = true; remFill({on: false}); renderPay(); if (keyboardUp() || !coarse.matches) focusBox($('#eAmt')); else dropKeyboard(); }
   else closeEntry();
 }
 
@@ -9521,8 +9621,8 @@ function renderAddHome(X) {
     const ty = X.typeOf(t), c = X.cm[t.cat], dt = parseYmd(t.date);
     const meta = [dt.getDate() + ' ' + MON[dt.getMonth()], t.note, t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash' : X.am[t.acct] && X.am[t.acct].name].filter(Boolean).map(esc).join(' · ');
     return `<button class="erow" type="button" data-act="edit" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}">${catIco(c)}
-      <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${t.refund ? ' <span class="tag">Refund</span>' : ''}</span><span class="t2">${meta}</span></span>
-      <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`;
+      <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${t.refund && !isRedeem(t.cat, X.cm) ? ' <span class="tag">Refund</span>' : ''}</span><span class="t2">${meta}</span></span>
+      <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' || isRedeem(t.cat, X.cm) ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`;
   }).join('');
   const who = Sync.me && Sync.me.name ? esc(Sync.me.name) : '';
   paint(el, `<div class="addhome">

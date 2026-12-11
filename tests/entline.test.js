@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const X = require('./lib/extract');
 
-const f = X.load(X.read('index.html'), ['isSched', 'entLine'], {cardName: id => 'Card ' + id, fmtDM: d => d.slice(5), todayStr: () => '2026-12-11'});
+const f = X.load(X.read('index.html'), ['isSched', 'isRedeem', 'rdCost', 'rdProfit', 'invRoute', 'rdGainText', 'entLine'], {cardName: id => 'Card ' + id, fmtDM: d => d.slice(5), todayStr: () => '2026-12-11'});
 const Xc = {cm: {invest: {id: 'invest', name: 'Investment', type: 'Transfer', role: 'invest'}, groc: {id: 'groc', name: 'Groceries', type: 'Expense'}},
   am: {b1: {id: 'b1', name: 'HDFC Arhaan'}, ppf: {id: 'ppf', name: 'PPF'}}};
 

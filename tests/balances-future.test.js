@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const X = require('./lib/extract');
 
 const NAMES = ['pad', 'ymd', 'parseYmd', 'r2', 'cycleKeyOf', 'TIME_KEY', 'owedVal', 'isLiveAcct', 'afterRecord', 'isSched', 'countsLive',
-  'acctResolver', 'namesDecide', 'isCardPay', 'isInvest', 'isAtm', 'moneyMoves', 'cycleTotals', 'ctx'];
+  'acctResolver', 'namesDecide', 'isCardPay', 'isInvest', 'isRedeem', 'rdCost', 'rdTake', 'rdProfit', 'isAtm', 'moneyMoves', 'cycleTotals', 'ctx'];
 function run(today, txns, balances) {
   const cfg = {cycleStartDay: 25, migrations: {roles: 1}, categories: [{id: 'groc', name: 'Groceries', type: 'Expense'}, {id: 'sal', name: 'Salary', type: 'Income'},
     {id: 'cardpay', name: 'Card payment', type: 'Transfer', role: 'cardpay'}], accounts: [{id: 'b1', name: 'HDFC', cls: 'Bank', liquid: true}, {id: 'cash', name: 'Cash', cls: 'Cash', liquid: true}]};
@@ -41,6 +41,6 @@ test('typed before a balance was recorded, but dated after it: never inside that
 
 test('month spending still counts scheduled entries in their month', () => {
   const Xc = run('2026-12-11', [e('a', '2026-12-08', 500), e('s', '2026-12-20', 2000)], bal('2026-12-05', 10000));
-  const T = X.load(X.read('index.html'), ['cycleTotals'], {}).cycleTotals(Xc.byCycle['2026-12'], Xc);
+  const T = X.load(X.read('index.html'), ['r2', 'isRedeem', 'rdCost', 'rdProfit', 'cycleTotals'], {}).cycleTotals(Xc.byCycle['2026-12'], Xc);
   assert.equal(T.exp, 2500);
 });

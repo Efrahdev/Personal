@@ -14,7 +14,7 @@ const plain = o => JSON.parse(JSON.stringify(o));
 function restoreOp(backup) {
   const queued = [];
   const sb = {queue: op => queued.push(op), clone: o => JSON.parse(JSON.stringify(o)), Date, Object, String, Array, JSON};
-  const f = X.load(SRC, ['INV_PFX', 'txnBody', 'API'], sb);
+  const f = X.load(SRC, ['r2', 'INV_PFX', 'invSplit', 'invPack', 'txnBody', 'API'], sb);
   return f.API.replaceAll(backup).then(() => plain(queued[0]));
 }
 /* A set-up test copy with a signed-in owner. */
@@ -42,7 +42,7 @@ test('restore sends investment links as inv:<id> in the card column, exactly as 
   assert.equal(byId.t4.card, 'c1');
   assert.equal(byId.t1.card, '');
   // The same encoding as flush() uses for a single entry.
-  assert.match(X.fn(SRC, 'flush'), /card: INV_PFX \+ o\.txn\.inv/);
+  assert.match(X.fn(SRC, 'flush'), /card: invPack\(o\.txn\)/);
 });
 
 test('inv: survives the round trip through the sheet', async () => {
@@ -52,7 +52,7 @@ test('inv: survives the round trip through the sheet', async () => {
   assert.equal(r.ok, true, JSON.stringify(r));
   const t2 = r.data.txns.find(t => t.id === 't2');
   assert.equal(t2.card, 'inv:fd1', 'kept in the sheet');
-  const txnBody = X.load(SRC, ['INV_PFX', 'txnBody'], {Date, String}).txnBody;
+  const txnBody = X.load(SRC, ['r2', 'INV_PFX', 'invSplit', 'invPack', 'txnBody'], {Date, String}).txnBody;
   const back = plain(txnBody(t2));
   assert.equal(back.inv, 'fd1', 'and read back by the app as an investment');
   assert.equal(back.card, '');

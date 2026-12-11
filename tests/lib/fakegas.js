@@ -188,7 +188,8 @@ function makeGas(opt = {}) {
 function loadCode(opt) {
   const gas = makeGas(opt);
   vm.createContext(gas.context);
-  vm.runInContext(read('apps-script/Code.gs'), gas.context, {filename: 'Code.gs'});
+  // opt.code: another Code.gs to run instead (the live script at afdaf22, to check the new app against it).
+  vm.runInContext(opt && opt.code || read('apps-script/Code.gs'), gas.context, {filename: 'Code.gs'});
   gas.gs = gas.context;
   // POST helper: the parsed JSON reply.
   gas.post = body => JSON.parse(gas.gs.doPost({postData: {contents: JSON.stringify(body)}}).getContent());

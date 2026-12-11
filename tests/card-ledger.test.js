@@ -130,7 +130,7 @@ test('random entry lists: owed is always what is owed as of today, and agrees wi
 });
 
 test('the card\'s breakdown starts from the baseline and lists what is inside it', () => {
-  const l = ledger({cards: [CARD], bases: [base('2026-11-05', 41250, {note: 'Nov statement'})], names: ['whyCard', 'entLine', 'stStatus', 'schedText', 'dayDiff', 'isSched', 'byDateDesc', 'sum'],
+  const l = ledger({cards: [CARD], bases: [base('2026-11-05', 41250, {note: 'Nov statement'})], names: ['whyCard', 'isRedeem', 'rdCost', 'rdProfit', 'invRoute', 'rdGainText', 'entLine', 'stStatus', 'schedText', 'dayDiff', 'isSched', 'byDateDesc', 'sum'],
     sandbox: {fmtDate: d => d, fmtDM: d => d, rs: v => '₹' + Math.round(v), isEntry: () => false, cardName: () => 'HDFC Regalia'}});
   const txns = [spend('o1', '2026-10-20', 5000), spend('s1', '2026-11-10', 2500), pay('p1', '2026-11-20', 41250)];
   l.sb.ctx = () => l.ctx(txns);
