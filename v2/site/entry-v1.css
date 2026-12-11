@@ -113,7 +113,7 @@ html.entry-kb :where(#entry-dialog) #entryForm{padding-top: 16px;}
 :where(#entry-dialog) #eAmtCalc:empty{display: none;}
 :where(#entry-dialog) #eAmtCalc:not(:empty){animation: ePill .4s var(--spring) both;}
 :where(#entry-dialog) #eAmtCalc.bad{min-height: 0px; padding: 0px; background: none; color: var(--bad-ink); font-size: calc(12.5px*var(--fs,1)); font-weight: 600; cursor: default; white-space: normal; text-align: right; line-height: 1.25;}
-@keyframes ePill { 
+@keyframes ePill {
   0% { opacity: 0; transform: translateX(10px) scale(0.9); }
 }
 :where(#entry-dialog) #entryForm .chips{gap: 6px; padding: 0px;}
@@ -127,7 +127,7 @@ html.entry-kb :where(#entry-dialog) #entryForm{padding-top: 16px;}
 :where(#entry-dialog) #entryForm .chip-new:hover{background: var(--e-s1);}
 :where(#entry-dialog) #entryForm .chipb:active{transform: scale(0.96); background: var(--e-s3);}
 :where(#entry-dialog) #entryForm .chipb[aria-pressed="true"]{background: var(--accent); color: var(--accent-ink); box-shadow: none; animation: eTagOn .4s var(--ease-out);}
-@keyframes eTagOn { 
+@keyframes eTagOn {
   0% { transform: scale(0.93); }
   55% { transform: scale(1.025); }
   100% { transform: none; }
@@ -219,6 +219,7 @@ html.entry-kb :where(#entry-dialog) .sheet-actions .btn{min-height: 42px; paddin
 #entryForm .ck-line{font-weight:400;line-height:inherit;letter-spacing:normal}
 #entryForm .erem-g > label{gap:0;font-size:inherit;font-weight:400;line-height:inherit;letter-spacing:normal}
 #entryForm input[type=checkbox]{padding:0}
+#entryForm #eRemOn{border:0}
 #entryForm #eRefund{font-weight:400;background-color:transparent;border:0;box-shadow:none}
 #entryForm [data-entry-status]{flex-basis:100%;color:var(--ink-2)}
 #entryForm .entry-link input{font:inherit;border:0;border-radius:var(--e-r);background:var(--e-s1);color:var(--ink);padding:10px 14px;box-shadow:var(--e-ring)}

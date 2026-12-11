@@ -11,7 +11,7 @@ export const entryMarkup=`<dialog id="entry-dialog" aria-labelledby="entryTitle"
     </div>
     <div class="field"><span id="eCatLbl">Category</span>
       <div class="chips gridchips" id="eCatChips" role="group" aria-labelledby="eCatLbl"></div>
-      
+
       <select id="eCat" hidden aria-hidden="true" tabindex="-1"></select>
       <small id="eCatShow"></small>
       <div id="eDiscTagBox" hidden><span class="sublbl">Tag</span><div class="chips gridchips" id="eDiscTags" role="group" aria-label="Discretionary tag"></div></div>
