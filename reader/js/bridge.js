@@ -4,14 +4,15 @@
    Inside the Budget tab we talk to the parent page directly. Opened on its own (its own icon or tab), we ask any open
    Budget tab over a BroadcastChannel, and if none answers, leave the note in a small mailbox the budget app empties
    the next time it opens. */
-const ORIGIN = location.origin, INBOX = 'budgetTracker.readerInbox.v1', MAX_NOTE = 400000;
+const NB = self.NB; // names from boot.js (Step 0: the test copy keeps its own)
+const ORIGIN = location.origin, INBOX = NB.bt + 'readerInbox.v1', MAX_NOTE = 400000;
 export const NOTE_LIMIT = MAX_NOTE;
 export const embedded = (() => { try { return window.parent !== window && window.parent.location.origin === ORIGIN; } catch (e) { return false; } })();
-const chan = !embedded && 'BroadcastChannel' in window ? new BroadcastChannel('budget-reader') : null;
+const chan = !embedded && 'BroadcastChannel' in window ? new BroadcastChannel(NB.readerChan) : null;
 const waiting = new Map(); const handlers = {};
 export const host = {labels: null, def: '', signedIn: null};
 export const on = (type, fn) => { handlers[type] = fn; };
-function send(msg) { msg.src = 'budget-reader'; if (embedded) window.parent.postMessage(msg, ORIGIN); else if (chan) chan.postMessage(msg); }
+function send(msg) { msg.src = NB.readerSrc; if (embedded) window.parent.postMessage(msg, ORIGIN); else if (chan) chan.postMessage(msg); }
 function receive(m) {
   if (!m || m.src !== 'budget') return;
   if (m.rid && waiting.has(m.rid)) { const w = waiting.get(m.rid); waiting.delete(m.rid); w(m); return; }
@@ -33,12 +34,12 @@ export async function hello() {
 export function labels() {
   if (host.labels && host.labels.length) return host.labels;
   const base = [{k: 'arhaan', name: 'Arhaan'}, {k: 'efrah', name: 'Efrah'}, {k: 'other', name: 'Others'}];
-  try { const p = JSON.parse(localStorage.getItem('gharKhata.pref.v1') || '{}') || {}; (p.noteLabels || []).forEach(n => { if (typeof n === 'string' && n.length < 25 && !base.some(b => b.k === n)) base.push({k: n, name: n}); }); } catch (e) {}
+  try { const p = JSON.parse(localStorage.getItem(NB.gk + 'pref.v1') || '{}') || {}; (p.noteLabels || []).forEach(n => { if (typeof n === 'string' && n.length < 25 && !base.some(b => b.k === n)) base.push({k: n, name: n}); }); } catch (e) {}
   return base;
 }
 export function defaultLabel() {
   if (host.def) return host.def;
-  try { const p = JSON.parse(localStorage.getItem('gharKhata.pref.v1') || '{}') || {}; if (p.noteCat) return p.noteCat; } catch (e) {}
+  try { const p = JSON.parse(localStorage.getItem(NB.gk + 'pref.v1') || '{}') || {}; if (p.noteCat) return p.noteCat; } catch (e) {}
   return 'other';
 }
 /* Returns {ok, id} when the note is in Notes now, {ok, queued} when it waits in the mailbox, {ok:false, error} otherwise. */

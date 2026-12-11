@@ -1,9 +1,33 @@
 // Budget Tracker service worker: keeps the app itself available offline.
 // Money data never passes through here; it goes straight to Google Sheets.
-const CACHE = 'budget-tracker-v112';
+function nbNames(path) {
+  /* Step 0 (Dec 2026). The live app (efrahdev.github.io/budget/) and its test copy (efrahdev.github.io/new-budget/)
+     share one web address, so they share localStorage, IndexedDB, caches, BroadcastChannels and service-worker
+     messages. Every such name comes from here. Only an address under /budget/ gets the live names, exactly as before;
+     any other address (the test copy, localhost, a file) gets its own: newBudget.* and nb-*. Keep this function the
+     same in index.html, contacts/index.html, reader/js/boot.js and sw.js (tests/isolation.test.js checks it). */
+  var live = /^\/budget\//.test(String(path || '')), p = live ? '' : 'nb-';
+  var ls = function (k) { return live ? k : 'newBudget.'; };
+  var LIVE_API = 'https://script.google.com/macros/s/AKfycbzMb_87-nOMCRF10ieNSvUPlBLcIbu6PhpqQHw8riETufRlKF2ZEdBFttyMZc8Rwngg/exec';
+  return {
+    live: live,
+    bt: ls('budgetTracker.'), gk: ls('gharKhata.'), bc: ls('budgetContacts.'), br: ls('budgetReader.'), // localStorage key prefixes
+    appDb: p + 'budget-app', contactsDb: p + 'budget-contacts', readerDb: p + 'budget-reader', // IndexedDB
+    readerChan: p + 'budget-reader', // BroadcastChannel
+    swSrc: p + 'budget-sw', readerSrc: p + 'budget-reader', contactsSrc: p + 'budget-contacts', // message sources
+    appCache: p + 'budget-tracker-v', vendorCache: p + 'reader-vendor-v1', // Cache Storage
+    ownCache: function (k) { return (String(k).indexOf('nb-') === 0) !== live; }, // the service worker clears only its own
+    liveApi: LIVE_API,
+    // A test copy talks only to the script address typed on its sign-in screen: a deployed web app, never the live one.
+    okApi: function (u) { return typeof u === 'string' && u !== LIVE_API && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/.test(u); }
+  };
+}
+const NB = nbNames(self.location.pathname); // live names only for /budget/sw.js
+// Bump the number on every release.
+const CACHE = NB.appCache + 112;
 // The Reader's pinned third-party files (pdf.js, marked) live in their own cache. Their paths carry the version, so
 // they never change: fetched once, on first use, and kept across budget app updates (which replace CACHE).
-const VENDOR = 'reader-vendor-v1';
+const VENDOR = NB.vendorCache;
 // Only the budget app is fetched up front. The Reader (reader/) is fetched the first time it is opened.
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 
@@ -58,13 +82,13 @@ self.addEventListener('fetch', e => {
 
 /* ---------- reminders (Nov 2026) ----------
    The script wakes this worker with an empty push at 9 am, 3 pm and 9 pm when something is due. The details come
-   from the app's own copy (IndexedDB budget-app / kv / "rem"), written every time the app checks its reminders.
+   from the app's own copy (IndexedDB NB.appDb / kv / "rem"), written every time the app checks its reminders.
    One notification per reminder: it stays until you act on it, and the app icon shows how many are waiting.
    Pay opens Add entry filled in; Snooze hides it for 6 hours (sent straight to the sheet, or by the app later). */
 const REM_WIN = 72 * 36e5, REM_KEEP = 45 * 864e5, REM_SNOOZE = 6 * 36e5;
 function kv(mode, fn) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('budget-app', 1);
+    const r = indexedDB.open(NB.appDb, 1);
     r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('kv')) r.result.createObjectStore('kv'); };
     r.onerror = () => rej(r.error);
     r.onsuccess = () => { const db = r.result; let out; const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
@@ -122,13 +146,13 @@ async function remSnooze(key) {
     }
   } catch (e) {}
   const all = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
-  all.forEach(w => w.postMessage({src: 'budget-sw', type: 'rem-sync'}));
+  all.forEach(w => w.postMessage({src: NB.swSrc, type: 'rem-sync'}));
   await remShow(false);
 }
 async function remOpen(act, key) {
   const scope = self.registration.scope, all = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
   const w = all.find(x => x.url.startsWith(scope) && !x.url.includes('/reader/') && !x.url.includes('/contacts/'));
-  if (w) { w.postMessage({src: 'budget-sw', type: 'rem', act, key}); return w.focus().catch(() => {}); }
+  if (w) { w.postMessage({src: NB.swSrc, type: 'rem', act, key}); return w.focus().catch(() => {}); }
   return self.clients.openWindow(scope + '?rem=' + act + '&k=' + encodeURIComponent(key || '') + '#overview');
 }
 self.addEventListener('notificationclick', e => {

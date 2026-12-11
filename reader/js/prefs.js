@@ -1,5 +1,6 @@
 /* Reading preferences: tiny, kept in localStorage (a few hundred bytes). Documents never go here (see store.js). */
-const KEY = 'budgetReader.prefs.v1';
+const NB = self.NB; // names from boot.js (Step 0: the test copy keeps its own)
+const KEY = NB.br + 'prefs.v1', THEME = NB.bt + 'theme';
 export const DEFAULTS = {theme: 'auto', font: 'literata', scale: 1, leading: 'normal', width: 'normal', justify: false, hyphens: true,
   dim: 0, warmth: 0, recolor: true, awake: true, wpm: 230};
 const LEAD = {compact: 1.45, normal: 1.65, airy: 1.9};
@@ -12,7 +13,7 @@ export function savePrefs() { try { localStorage.setItem(KEY, JSON.stringify(pre
 export function setPref(k, v) { if (prefs[k] === v) return; prefs[k] = v; savePrefs(); applyPrefs(k); }
 export function resolvedTheme() {
   if (prefs.theme !== 'auto') return prefs.theme;
-  let b = null; try { b = localStorage.getItem('budgetTracker.theme'); } catch (e) {}
+  let b = null; try { b = localStorage.getItem(THEME); } catch (e) {}
   const dark = b === 'dark' || (b !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
   return dark ? 'night' : 'paper';
 }
@@ -41,5 +42,5 @@ export function applyPrefs(changed) {
   subs.forEach(fn => fn(changed));
 }
 // follow the budget app's day/night switch and the system setting while the theme is Auto
-window.addEventListener('storage', e => { if (e.key === 'budgetTracker.theme' && prefs.theme === 'auto') applyPrefs('theme'); if (e.key === KEY) { try { Object.assign(prefs, JSON.parse(e.newValue || '{}')); applyPrefs(); } catch (x) {} } });
+window.addEventListener('storage', e => { if (e.key === THEME && prefs.theme === 'auto') applyPrefs('theme'); if (e.key === KEY) { try { Object.assign(prefs, JSON.parse(e.newValue || '{}')); applyPrefs(); } catch (x) {} } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (prefs.theme === 'auto') applyPrefs('theme'); });

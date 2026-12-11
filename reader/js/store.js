@@ -1,7 +1,8 @@
 /* The library lives in IndexedDB: a separate, much larger store than localStorage. That matters: the budget app's
    offline cache, unsent entries and notes share localStorage's ~5 MB, so documents must never go there.
    Two stores: "docs" (small facts: title, kind, progress) and "bodies" (the file or text itself, plus Liquid cache). */
-const DB = 'budget-reader', VER = 1, MAX_DOCS = 40;
+const NB = self.NB; // names from boot.js (Step 0: the test copy keeps its own)
+const DB = NB.readerDb, VER = 1, MAX_DOCS = 40;
 let dbp = null;
 function db() {
   if (dbp) return dbp;

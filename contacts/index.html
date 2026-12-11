@@ -7,12 +7,37 @@
 <meta name="description" content="Family contacts, part of the Budget Tracker. Synced through the budget's own contacts sheet.">
 <link rel="icon" href="../icons/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<script>
+function nbNames(path) {
+  /* Step 0 (Dec 2026). The live app (efrahdev.github.io/budget/) and its test copy (efrahdev.github.io/new-budget/)
+     share one web address, so they share localStorage, IndexedDB, caches, BroadcastChannels and service-worker
+     messages. Every such name comes from here. Only an address under /budget/ gets the live names, exactly as before;
+     any other address (the test copy, localhost, a file) gets its own: newBudget.* and nb-*. Keep this function the
+     same in index.html, contacts/index.html, reader/js/boot.js and sw.js (tests/isolation.test.js checks it). */
+  var live = /^\/budget\//.test(String(path || '')), p = live ? '' : 'nb-';
+  var ls = function (k) { return live ? k : 'newBudget.'; };
+  var LIVE_API = 'https://script.google.com/macros/s/AKfycbzMb_87-nOMCRF10ieNSvUPlBLcIbu6PhpqQHw8riETufRlKF2ZEdBFttyMZc8Rwngg/exec';
+  return {
+    live: live,
+    bt: ls('budgetTracker.'), gk: ls('gharKhata.'), bc: ls('budgetContacts.'), br: ls('budgetReader.'), // localStorage key prefixes
+    appDb: p + 'budget-app', contactsDb: p + 'budget-contacts', readerDb: p + 'budget-reader', // IndexedDB
+    readerChan: p + 'budget-reader', // BroadcastChannel
+    swSrc: p + 'budget-sw', readerSrc: p + 'budget-reader', contactsSrc: p + 'budget-contacts', // message sources
+    appCache: p + 'budget-tracker-v', vendorCache: p + 'reader-vendor-v1', // Cache Storage
+    ownCache: function (k) { return (String(k).indexOf('nb-') === 0) !== live; }, // the service worker clears only its own
+    liveApi: LIVE_API,
+    // A test copy talks only to the script address typed on its sign-in screen: a deployed web app, never the live one.
+    okApi: function (u) { return typeof u === 'string' && u !== LIVE_API && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/.test(u); }
+  };
+}
+var NB = nbNames(location.pathname);
+</script>
 <script>/* the budget app's Text size, typeface and day/night choice, before the first paint */
-(function(){var h=document.documentElement;try{var x=JSON.parse(localStorage.getItem('budgetTracker.text')||'{}')||{},F={atkinson:['"Atkinson Hyperlegible Next"','Atkinson+Hyperlegible+Next:wght@400..800'],noto:['"Noto Sans"','Noto+Sans:wght@400..800'],roboto:['"Roboto"','Roboto:wght@400..800'],lexend:['"Lexend"','Lexend:wght@400..800'],system:['system-ui']};
+(function(){var h=document.documentElement;try{var x=JSON.parse(localStorage.getItem(NB.bt+'text')||'{}')||{},F={atkinson:['"Atkinson Hyperlegible Next"','Atkinson+Hyperlegible+Next:wght@400..800'],noto:['"Noto Sans"','Noto+Sans:wght@400..800'],roboto:['"Roboto"','Roboto:wght@400..800'],lexend:['"Lexend"','Lexend:wght@400..800'],system:['system-ui']};
 if(x.size>0.5&&x.size<2){h.style.setProperty('--fsu',x.size);if(x.size>=1.1)h.classList.add('bigtext')}var f=F[x.font];if(f){h.style.setProperty('--f-body',f[0]+',system-ui,sans-serif');if(f[1])document.write('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family='+f[1]+'&display=swap">')}}catch(e){}
-try{var t=localStorage.getItem('budgetTracker.theme');if(t==='light'||t==='dark')h.dataset.theme=t}catch(e){}
-try{if(localStorage.getItem('budgetTracker.hand')==='left')h.classList.add('hand-left')}catch(e){}
-try{var L=JSON.parse(localStorage.getItem('budgetContacts.look')||'{}')||{};if(L.density==='comfy')h.dataset.density='comfy';if(L.fam&&/^[\w "',-]+$/.test(L.fam)){h.style.setProperty('--f-body',L.fam+',system-ui,sans-serif');if(L.css&&/^[\w+:,.;@]+$/.test(L.css))document.write('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family='+L.css+'&display=swap">')}}catch(e){}
+try{var t=localStorage.getItem(NB.bt+'theme');if(t==='light'||t==='dark')h.dataset.theme=t}catch(e){}
+try{if(localStorage.getItem(NB.bt+'hand')==='left')h.classList.add('hand-left')}catch(e){}
+try{var L=JSON.parse(localStorage.getItem(NB.bc+'look')||'{}')||{};if(L.density==='comfy')h.dataset.density='comfy';if(L.fam&&/^[\w "',-]+$/.test(L.fam)){h.style.setProperty('--f-body',L.fam+',system-ui,sans-serif');if(L.css&&/^[\w+:,.;@]+$/.test(L.css))document.write('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family='+L.css+'&display=swap">')}}catch(e){}
 try{if(window.parent!==window&&window.parent.location.origin===location.origin)h.classList.add('embedded')}catch(e){}})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +45,7 @@ try{if(window.parent!==window&&window.parent.location.origin===location.origin)h
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
 <style>
 /* Budget Tracker look ("calm glass"): soft paper background, quiet solid cards, one blue accent, the budget's
-   button gradient. Day and night follow the budget's switch (budgetTracker.theme) or else the phone's setting.
+   button gradient. Day and night follow the budget's switch (its theme key) or else the phone's setting.
    Every font size is calc(Npx*var(--fs,1)), so the budget's Text size setting applies here too. */
 @property --fs{syntax:'<number>';inherits:true;initial-value:1}
 :root{color-scheme:light;--fsu:1;--fsv:1;--fs:calc(var(--fsu) * var(--fsv));--inset:0px;
@@ -600,7 +625,7 @@ const DEFAULT_TAGS=['BT','E31','DB','South Point'];
 /* ---------- storage ---------- */
 let db;
 const rq=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
-function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('budget-contacts',1);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('contacts'))d.createObjectStore('contacts',{keyPath:'id'});if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv')};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open(NB.contactsDb,1);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('contacts'))d.createObjectStore('contacts',{keyPath:'id'});if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv')};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
 const strip=c=>{const o={};for(const k in c)if(k[0]!=='_')o[k]=c[k];return o};
 const idb={
   all:()=>rq(db.transaction('contacts').objectStore('contacts').getAll()),
@@ -1175,9 +1200,9 @@ function queueSync(ms=0){clearTimeout(syncTimer);if(cfg.locked)return;syncTimer=
 /* Sign-in: the budget app's own (the same session or set-up key), read from where the budget app keeps it. Contacts go
    to the budget's Apps Script, which keeps them in their own spreadsheet. One sign-in, one kill switch. */
 const API_URL='https://script.google.com/macros/s/AKfycbzMb_87-nOMCRF10ieNSvUPlBLcIbu6PhpqQHw8riETufRlKF2ZEdBFttyMZc8Rwngg/exec';
-const LS_CONN='budgetTracker.conn.v1';
+const LS_CONN=NB.bt+'conn.v1';
 function budgetConnIDB(){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(v)}};setTimeout(()=>fin(undefined),1500);
-  try{const r=indexedDB.open('budget-app',1);
+  try{const r=indexedDB.open(NB.appDb,1);
     r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')}; // same as the budget app, so nothing changes for it
     r.onsuccess=()=>{const d=r.result;try{const g=d.transaction('kv').objectStore('kv').get('conn');g.onsuccess=()=>{fin(g.result||null);d.close()};g.onerror=()=>{fin(undefined);d.close()}}catch{fin(undefined);d.close()}};
     r.onerror=()=>fin(undefined);r.onblocked=()=>fin(undefined)}catch{fin(undefined)}})}
@@ -1352,7 +1377,7 @@ settingsEl.addEventListener('submit',async e=>{
 settingsEl.addEventListener('click',async e=>{
   const fo=e.target.closest('#fontList [data-font]');if(fo){look.font=fo.dataset.font;saveLook();$$('#fontList .fontopt').forEach(b=>b.classList.toggle('on',b===fo));return}
   const de=e.target.closest('#segDensity [data-density]');if(de){look.density=de.dataset.density;saveLook();$$('#segDensity button').forEach(b=>b.classList.toggle('on',b===de));settingsSums();return}
-  const ha=e.target.closest('#segHand [data-hand]');if(ha){try{localStorage.setItem('budgetTracker.hand',ha.dataset.hand)}catch{}applyLook();$$('#segHand button').forEach(b=>b.classList.toggle('on',b===ha));settingsSums();toast(ha.dataset.hand==='left'?'Buttons on the left':'Buttons on the right');return}
+  const ha=e.target.closest('#segHand [data-hand]');if(ha){try{localStorage.setItem(NB.bt+'hand',ha.dataset.hand)}catch{}applyLook();$$('#segHand button').forEach(b=>b.classList.toggle('on',b===ha));settingsSums();toast(ha.dataset.hand==='left'?'Buttons on the left':'Buttons on the right');return}
   const le=e.target.closest('[data-log]');if(le&&!e.target.closest('a,button')){const i=+le.dataset.log,x=changeLog[i];if(x){const key=x.t+':'+i;openEntries.has(key)?openEntries.delete(key):openEntries.add(key);$('#stLog').innerHTML=logHTML()}return}
   const mv=e.target.closest('[data-mv]');if(mv){await moveTag(mv.dataset.tn,+mv.dataset.mv);return}
   const rn=e.target.closest('[data-rn]');if(rn){renameKey=rn.dataset.rn;drawTagMgr();return}
@@ -1407,9 +1432,9 @@ async function tryUnlock(quiet){
 $('#lockRetry').addEventListener('click',()=>tryUnlock(false));
 addEventListener('storage',e=>{
   if(e.key===LS_CONN){if(cfg.locked)tryUnlock(true);else queueSync(300)}
-  if(e.key==='budgetTracker.hand'||e.key==='budgetContacts.look'){if(e.key==='budgetContacts.look'){try{look={...look,...JSON.parse(e.newValue||'{}')}}catch{}}applyLook()}
-  if(e.key==='budgetTracker.theme'){const t=e.newValue;if(t==='light'||t==='dark')root.dataset.theme=t;else delete root.dataset.theme}
-  if(e.key==='budgetTracker.text'){try{const x=JSON.parse(e.newValue||'{}')||{};if(x.size>0.5&&x.size<2)root.style.setProperty('--fsu',x.size);else root.style.removeProperty('--fsu');root.classList.toggle('bigtext',x.size>=1.1)}catch{}}
+  if(e.key===NB.bt+'hand'||e.key===NB.bc+'look'){if(e.key===NB.bc+'look'){try{look={...look,...JSON.parse(e.newValue||'{}')}}catch{}}applyLook()}
+  if(e.key===NB.bt+'theme'){const t=e.newValue;if(t==='light'||t==='dark')root.dataset.theme=t;else delete root.dataset.theme}
+  if(e.key===NB.bt+'text'){try{const x=JSON.parse(e.newValue||'{}')||{};if(x.size>0.5&&x.size<2)root.style.setProperty('--fsu',x.size);else root.style.removeProperty('--fsu');root.classList.toggle('bigtext',x.size>=1.1)}catch{}}
 });
 
 /* ---------- import / export ---------- */
@@ -1490,7 +1515,7 @@ $('#toastAct').addEventListener('click',async()=>{const f=toastFn;toastFn=null;$
 $('#addBtn').addEventListener('click',()=>{if(selecting)endSelect();const t=q.trim();if(t&&!lastResults.length)act('new-from-q');else openEditor()});
 
 /* ---------- appearance: font, card size, which side the floating buttons sit ----------
-   Kept on this phone (budgetContacts.look). The button side is shared with the budget app (budgetTracker.hand). */
+   Kept on this phone (the look key). The button side is shared with the budget app (its hand key). */
 const FONTS=[['budget','Same as the budget app','',''],
   ['inter','Inter','"Inter"','Inter:opsz,wght@14..32,400..700'],
   ['jakarta','Plus Jakarta Sans','"Plus Jakarta Sans"','Plus+Jakarta+Sans:wght@400..700'],
@@ -1499,10 +1524,10 @@ const FONTS=[['budget','Same as the budget app','',''],
   ['plex','IBM Plex Sans','"IBM Plex Sans"','IBM+Plex+Sans:wght@400;500;600;700'],
   ['source','Source Sans 3','"Source Sans 3"','Source+Sans+3:wght@400..700'],
   ['atkinson','Atkinson Hyperlegible','"Atkinson Hyperlegible Next"','Atkinson+Hyperlegible+Next:wght@400..700']];
-let look={font:'budget',density:'compact'};try{look={...look,...(JSON.parse(localStorage.getItem('budgetContacts.look')||'{}')||{})}}catch{}
+let look={font:'budget',density:'compact'};try{look={...look,...(JSON.parse(localStorage.getItem(NB.bc+'look')||'{}')||{})}}catch{}
 const BFONT={atkinson:'"Atkinson Hyperlegible Next"',noto:'"Noto Sans"',roboto:'"Roboto"',lexend:'"Lexend"',system:'system-ui'};
-const budgetFont=()=>{let k='';try{k=(JSON.parse(localStorage.getItem('budgetTracker.text')||'{}')||{}).font||''}catch{}return (BFONT[k]||'"Inter"')+',system-ui,sans-serif'};
-const hand=()=>{try{return localStorage.getItem('budgetTracker.hand')==='left'?'left':'right'}catch{return 'right'}};
+const budgetFont=()=>{let k='';try{k=(JSON.parse(localStorage.getItem(NB.bt+'text')||'{}')||{}).font||''}catch{}return (BFONT[k]||'"Inter"')+',system-ui,sans-serif'};
+const hand=()=>{try{return localStorage.getItem(NB.bt+'hand')==='left'?'left':'right'}catch{return 'right'}};
 function fontLink(css){if(!css||document.querySelector(`link[data-font="${css}"]`))return;const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+css+'&display=swap';l.dataset.font=css;document.head.appendChild(l)}
 function applyLook(){
   const f=FONTS.find(x=>x[0]===look.font)||FONTS[0];
@@ -1511,7 +1536,7 @@ function applyLook(){
   if(look.density==='comfy')root.dataset.density='comfy';else delete root.dataset.density;
   root.classList.toggle('hand-left',hand()==='left');
 }
-function saveLook(){const f=FONTS.find(x=>x[0]===look.font)||FONTS[0];look.fam=f[2];look.css=f[3];try{localStorage.setItem('budgetContacts.look',JSON.stringify(look))}catch{}applyLook()}
+function saveLook(){const f=FONTS.find(x=>x[0]===look.font)||FONTS[0];look.fam=f[2];look.css=f[3];try{localStorage.setItem(NB.bc+'look',JSON.stringify(look))}catch{}applyLook()}
 function appearanceHTML(){
   const sample=c=>c?esc(disp(c)):'BT Saheli Phone Number';const one=live().find(c=>c.phones.length)||null;
   return `<label class="flabel" for="fontSel" style="margin-top:0">Font</label><div class="selw"><select class="fin" id="fontSel">${FONTS.map(f=>`<option value="${f[0]}" ${look.font===f[0]?'selected':''}>${esc(f[1])}</option>`).join('')}</select></div>
@@ -1569,7 +1594,7 @@ if(embedded){
     if(m.type==='shown')shown(!!m.search);
     else if(m.type==='hidden'){onScreen=false;closeAZ();qi.blur()}
   });
-  try{window.parent.postMessage({src:'budget-contacts',type:'hello'},location.origin)}catch{}
+  try{window.parent.postMessage({src:NB.contactsSrc,type:'hello'},location.origin)}catch{}
 }
 // on a phone, the keyboard takes the bottom of the screen while searching: the add button steps aside
 if(window.visualViewport)visualViewport.addEventListener('resize',()=>body.classList.toggle('kb',visualViewport.height<innerHeight*.75));
