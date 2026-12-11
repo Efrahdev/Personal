@@ -54,8 +54,8 @@ var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, 
 var CHUNK = 40000; // characters per Config cell
 /* P3.1: this file's version. Every reply carries it as gs (out()), so the app knows when the pasted script is older than
    it needs and says "paste the new Code.gs". Raise it whenever the app needs something new from the script:
-   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors. */
-var GS_VERSION = 2;
+   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors · 3 remitem / remitemdel. */
+var GS_VERSION = 3;
 // The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
@@ -873,7 +873,8 @@ function selfTest() {
      shows the details from its own copy, so nothing about your money travels through the push service.
    - Web Push needs the message signed (VAPID, ES256 on the P-256 curve). Apps Script has no tool for that, so it is done
      below in plain JavaScript. The private key never leaves Script Properties. */
-var REM_OPS = {remput: 1, remst: 1, pushsub: 1, pushdel: 1, pushtest: 1};
+var REM_OPS = {remput: 1, remst: 1, pushsub: 1, pushdel: 1, pushtest: 1, remitem: 1, remitemdel: 1};
+var REM_MAX_ITEMS = 400;
 /* P3.2: a reminder change that fails is no longer hidden. Each problem goes back in the reply's remErrors as
    {t, u, error, retry}: u is the change's own id from the app; retry is true when sending it again may work (the sheet
    was busy, say) and false when the script refused it for a reason that won't change. */
@@ -921,9 +922,23 @@ function remItem(x) {
 function remOp(ss, props, op, user) {
   if (op.t === 'remput') {
     var rem = readRem(ss);
-    if (Array.isArray(op.items)) rem.items = op.items.slice(0, 400).map(remItem).filter(function (x) { return x.id && x.due; });
+    if (Array.isArray(op.items)) rem.items = op.items.slice(0, REM_MAX_ITEMS).map(remItem).filter(function (x) { return x.id && x.due; });
     if (Array.isArray(op.auto)) rem.auto = op.auto.slice(0, 100).map(remItem).filter(function (x) { return x.id && x.due; });
     writeRem(ss, rem);
+  } else if (op.t === 'remitem') {
+    // P3.4: one reminder, added or replaced by its id, so reminders set on two phones are both kept (remput replaces
+    // the whole list and stays for older apps). Sending the same one twice is harmless.
+    var it = remItem(op.item); if (!it.id || !it.due) remRefuse('This reminder has no name or no due date.');
+    var ri = readRem(ss), at = -1;
+    for (var k = 0; k < ri.items.length; k++) if (ri.items[k] && ri.items[k].id === it.id) { at = k; break; }
+    if (at >= 0) ri.items[at] = it;
+    else { if (ri.items.length >= REM_MAX_ITEMS) remRefuse('There are already ' + REM_MAX_ITEMS + ' reminders. Delete some old ones and try again.'); ri.items.push(it); }
+    writeRem(ss, ri);
+  } else if (op.t === 'remitemdel') {
+    var rid = remStr(op.id, 120); if (!rid) remRefuse('This reminder change names no reminder.');
+    var rd = readRem(ss), was = rd.items.length;
+    rd.items = rd.items.filter(function (x) { return !(x && x.id === rid); });
+    if (rd.items.length !== was) writeRem(ss, rd); // already gone: nothing to do
   } else if (op.t === 'remst') {
     var key = remStr(op.key, 200); if (!key) remRefuse('This reminder change names no reminder.');
     var rm = readRem(ss);

@@ -2735,7 +2735,7 @@ function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : '
 /* P3.1: the sheet's script says its version in every reply (gs; an older Code.gs sends none, which counts as 0). The app
    needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
    every script understands (gsHas). Sync.gs is -1 until the first reply. */
-const GS_NEED = 2;
+const GS_NEED = 3;
 const gsHas = v => Sync.gs >= v;
 const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
@@ -2890,6 +2890,8 @@ function applyLocal(op) {
   else if (op.t === 'delbal') delete state.balances[op.date];
   else if (op.t === 'remput') { const R = remState(); if (Array.isArray(op.items)) R.items = clone(op.items); if (Array.isArray(op.auto)) R.auto = clone(op.auto); }
   else if (op.t === 'remst') { const R = remState(); if (op.v) R.st[op.key] = clone(op.v); else delete R.st[op.key]; }
+  else if (op.t === 'remitem') { const R = remState(); if (op.item && op.item.id) { const i = R.items.findIndex(x => x && x.id === op.item.id); if (i >= 0) R.items[i] = clone(op.item); else R.items.push(clone(op.item)); } }
+  else if (op.t === 'remitemdel') { const R = remState(); R.items = R.items.filter(x => !(x && x.id === op.id)); }
   else if (op.t === 'fix') { const f = state.cardfix[op.card] || (state.cardfix[op.card] = {card: op.card, fix: {}}); f.fix = f.fix || {}; if (op.v === null) delete f.fix[op.sd]; else f.fix[op.sd] = op.v; }
   else if (op.t === 'cbase') { state.bases = state.bases || []; if (op.base && !state.bases.some(b => b.id === op.base.id)) state.bases.push(clone(op.base)); }
   else if (op.t === 'cbasedel') (state.bases || []).forEach(b => { if (b.id === op.id) b.removed = true; });
@@ -2935,10 +2937,11 @@ async function flush() {
   // Nothing to send and a full copy fetched in the last 10 minutes: ask only "anything new?" (the server's version).
   const quick = !sent.length && Sync.rev && state.config && Date.now() - Sync.full < 10 * 60000;
   try {
-    const wire = sent.map(o => o && o.t === 'txn' && o.txn && o.txn.inv ? Object.assign({}, o, {txn: Object.assign({}, o.txn, {card: INV_PFX + o.txn.inv})}) : o);
+    const wire = wireOps(sent).map(o => o && o.t === 'txn' && o.txn && o.txn.inv ? Object.assign({}, o, {txn: Object.assign({}, o.txn, {card: INV_PFX + o.txn.inv})}) : o);
     const j = await call(wire, quick ? {since: Sync.rev} : {});
+    const redo = redoOld(wire); // newer kinds of change an older script ignored: again, the old way (before the reply replaces this phone's copy)
     Sync.outbox.splice(0, sent.length); Sync.inFlight = 0;
-    const back = remRetry(j.remErrors, sent); if (back.length) Sync.outbox.unshift(...back); // P3.2
+    const back = remRetry(j.remErrors, sent); if (back.length || redo.length) Sync.outbox.unshift(...redo, ...back); // P3.2
     takeReply(j);
     if (sent.some(o => o && o.t === 'replace')) restoreDone(j.restore);
     Sync.outbox.forEach(applyLocal); // changes made while this request was in flight
@@ -3028,6 +3031,24 @@ function keepUnsent(ops) {
 }
 const unsentText = list => list.map(u => [u.txn.date, rs(u.txn.amount), u.catName, u.payName, u.txn.note].filter(Boolean).join(' · ')).join('\n');
 function queue(op) { applyLocal(op); Sync.outbox.push(op); saveCache(); render(); flush(); }
+/* Phase 3: some changes now go to the sheet as just the change (one reminder, one balance, the settings that changed),
+   so two phones no longer undo each other. Each newer kind needs a script version (gs) and has an old way: the whole
+   list as this phone holds it now, which already includes the change. wireOps sends the old way when the script is
+   older (or its version is not known yet); redoOld puts back, the old way, any newer change an older script ignored
+   (an older Code.gs pasted after the change was queued). Old ways that come out the same are sent once. */
+const NEW_OPS = {
+  remitem: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})},
+  remitemdel: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})}
+};
+const oldWay = o => { const k = o && NEW_OPS[o.t]; return k && !gsHas(k.gs) ? k.old(o) : null; };
+function wireOps(sent) {
+  const seen = new Set();
+  return sent.map(o => { const w = oldWay(o); if (!w) return o; const s = JSON.stringify(w); if (seen.has(s)) return null; seen.add(s); return w; }).filter(o => o !== null);
+}
+function redoOld(wire) {
+  const seen = new Set();
+  return wire.map(oldWay).filter(w => { if (!w) return false; const s = JSON.stringify(w); if (seen.has(s)) return false; seen.add(s); return true; });
+}
 const API = {
   async saveConfig(c) { queue({t: 'config', config: clone(c)}); },
   async putTxn(t) { queue({t: 'txn', txn: txnBody(t)}); },
@@ -9368,9 +9389,20 @@ function remActive(list, now) {
 const remPending = (list, now) => remActive(list, now).filter(r => r.dueMs - now <= REM_WIN && !(remSt(r.key).snooze > now)).sort((a, b) => a.dueMs - b.dueMs);
 function remSeen() { try { return JSON.parse(localStorage.getItem(LS_REMSEEN) || '{}') || {}; } catch (e) { return {}; } }
 function remSeenW(o) { try { const cut = Date.now() - 60 * 864e5; Object.keys(o).forEach(k => { if (o[k] < cut) delete o[k]; }); localStorage.setItem(LS_REMSEEN, JSON.stringify(o)); } catch (e) {} }
+/* P3.4: with a script that takes them (gs 3), only the reminders that changed go to the sheet, one by one (remitem,
+   remitemdel), so reminders set on two phones are both kept. An older script gets the whole list (remput). Reminders
+   long past and done or dismissed are dropped either way. */
+function remCanon(x) { const o = {}; Object.keys(x || {}).sort().forEach(k => { const v = x[k]; if (v !== '' && v != null) o[k] = v && typeof v === 'object' ? JSON.parse(remCanon(v)) : v; }); return JSON.stringify(o); }
 function remPutItems(items) {
   const cut = addDays(todayStr(), -90);
-  queue({t: 'remput', items: items.filter(x => x.due >= cut || !(remSt(remKey(x)).done || remSt(remKey(x)).dis))});
+  const keep = items.filter(x => x.due >= cut || !(remSt(remKey(x)).done || remSt(remKey(x)).dis));
+  if (!gsHas(NEW_OPS.remitem.gs)) { queue({t: 'remput', items: keep}); return; }
+  const was = new Map(remState().items.filter(x => x && x.id).map(x => [x.id, x])), now = new Set(keep.map(x => x.id));
+  const ops = keep.filter(x => !was.has(x.id) || remCanon(was.get(x.id)) !== remCanon(x)).map(x => ({t: 'remitem', item: clone(x)}))
+    .concat([...was.keys()].filter(id => !now.has(id)).map(id => ({t: 'remitemdel', id})));
+  if (!ops.length) return;
+  ops.forEach(op => { applyLocal(op); Sync.outbox.push(op); });
+  saveCache(); render(); flush();
 }
 const remSet = (key, v) => queue({t: 'remst', key, v});
 
