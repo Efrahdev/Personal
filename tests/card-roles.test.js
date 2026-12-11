@@ -78,6 +78,6 @@ test('the update runs only on the Owner\'s phone, after a fresh copy, with no se
   const rm = X.fn(src, 'runMigrations');
   assert.match(rm, /Sync\.me\.role === 'Owner'/);
   assert.match(rm, /state\.dirty/);
-  assert.match(rm, /o\.t === 'config' \|\| o\.t === 'replace'/);
+  assert.match(rm, /o\.t === 'config' \|\| o\.t === 'cfgpatch' \|\| o\.t === 'replace'/); // P3.5: a patch is a settings change too
   assert.match(src, /data-k="role" aria-label="What this transfer does"/, 'Setup can change a role');
 });

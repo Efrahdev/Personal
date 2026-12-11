@@ -2728,7 +2728,7 @@ const LS_CONN = NB.bt + 'conn.v1', LS_OUT = NB.bt + 'outbox.v1', LS_CACHE = NB.b
 // sign-in screen (Sync.api, kept with the sign-in), never the live one; with none it sends nothing anywhere.
 const API_URL = NB.live ? NB.liveApi : '';
 const GOOGLE_CLIENT_ID = '';
-const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '', gs: -1, failed: null };
+const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '', gs: -1, failed: null, cfgRev: '' };
 // The test copy's own script, deployed by the owner on the copied New Budget sheet (11 Dec 2026). Used until another
 // address is saved on the sign-in screen. Never used on /budget/.
 const TEST_API = NB.live ? '' : 'https://script.google.com/macros/s/AKfycbw-U3r5rO4nOZuZ_2sLH2bNVo0wjQ3RaiM2o4_-SuxEdrXm5gquhYwQVzWx-mYFWI4yig/exec';
@@ -2736,7 +2736,7 @@ function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : '
 /* P3.1: the sheet's script says its version in every reply (gs; an older Code.gs sends none, which counts as 0). The app
    needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
    every script understands (gsHas). Sync.gs is -1 until the first reply. */
-const GS_NEED = 4;
+const GS_NEED = 5;
 const gsHas = v => Sync.gs >= v;
 const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
@@ -2821,7 +2821,7 @@ function saveCache() {
   try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
   outboxToIdb();
   memCheck();
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last, gs: Sync.gs, failed: Sync.failed || null})); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last, gs: Sync.gs, failed: Sync.failed || null, cfgRev: Sync.cfgRev || ''})); } catch (e) { storageFull(); }
 }
 function outboxToIdb() {
   if (!IDB.db) { SAVED.idb = false; return; }
@@ -2875,7 +2875,7 @@ window.addEventListener('storage', e => {
 });
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
-    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; Sync.gs = typeof d.gs === 'number' ? d.gs : -1; Sync.failed = d.failed && d.failed.at ? d.failed : null; } } catch (e) {}
+    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; Sync.gs = typeof d.gs === 'number' ? d.gs : -1; Sync.failed = d.failed && d.failed.at ? d.failed : null; Sync.cfgRev = typeof d.cfgRev === 'string' ? d.cfgRev : ''; } } catch (e) {}
   Sync.outbox = loadOutbox();
   stampOps();
 }
@@ -2885,6 +2885,7 @@ function dropTxn(id) { for (const d of Object.values(state.cycles)) if (d && d.t
 function placeTxn(t) { const k = cycleKeyOf(t.date); const d = state.cycles[k] || (state.cycles[k] = {key: k, txns: {}}); d.txns = d.txns || {}; d.txns[t.id] = txnBody(t); }
 function applyLocal(op) {
   if (op.t === 'config') state.config = clone(op.config);
+  else if (op.t === 'cfgpatch') { if (op.patch) state.config = cfgApply(state.config, op.patch); }
   else if (op.t === 'txn') { dropTxn(op.txn.id); placeTxn(op.txn); }
   else if (op.t === 'deltxn') dropTxn(op.id);
   else if (op.t === 'bal') state.balances[op.date] = {date: op.date, values: clone(op.values)};
@@ -2943,7 +2944,8 @@ async function flush() {
     const j = await call(wire, quick ? {since: Sync.rev} : {});
     const redo = redoOld(wire); // newer kinds of change an older script ignored: again, the old way (before the reply replaces this phone's copy)
     Sync.outbox.splice(0, sent.length); Sync.inFlight = 0;
-    const back = remRetry(j.remErrors, sent); if (back.length || redo.length) Sync.outbox.unshift(...redo, ...back); // P3.2
+    const back = remRetry(j.remErrors, sent), again = cfgAfter(j, sent); // P3.2, P3.5
+    if (back.length || redo.length || again.length) Sync.outbox.unshift(...redo, ...again, ...back);
     takeReply(j);
     if (sent.some(o => o && o.t === 'replace')) restoreDone(j.restore);
     Sync.outbox.forEach(applyLocal); // changes made while this request was in flight
@@ -3039,10 +3041,84 @@ function queue(op) { applyLocal(op); Sync.outbox.push(op); saveCache(); render()
    list as this phone holds it now, which already includes the change. wireOps sends the old way when the script is
    older (or its version is not known yet); redoOld puts back, the old way, any newer change an older script ignored
    (an older Code.gs pasted after the change was queued). Old ways that come out the same are sent once. */
+/* P3.5: Setup changes travel as a patch, cfgpatch {base, patch}: list items by their id (categories, accounts, cards,
+   cardsRemoved: set, del, order), checkOk as a set (add, rm), any other field whole (set, unset). base is the settings
+   version (CFG_REV) this phone last had. The script applies a patch to its settings as they are now, so edits on two
+   phones no longer undo each other. cfgApply is the same function as in Code.gs. To an older script (before version 5)
+   the whole settings go, as before. */
+const CFG_LISTS = ['categories', 'accounts', 'cards', 'cardsRemoved'], CFG_SETS = ['checkOk'];
+const cjson = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, n) => { o[n] = x[n]; return o; }, {}) : x);
+const cfgCopy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+function cfgOrder(list, order) {
+  const pos = {}, head = [], groups = [];
+  order.forEach((id, i) => { if (pos[id] === undefined) pos[id] = i; });
+  list.forEach(x => { if (pos[x.id] !== undefined) groups.push([x]); else if (groups.length) groups[groups.length - 1].push(x); else head.push(x); });
+  groups.sort((a, b) => pos[a[0].id] - pos[b[0].id]);
+  return head.concat(...groups);
+}
+function cfgApply(cur, p) {
+  const out = cfgCopy(cur || {}) || {}, plain = k => !CFG_LISTS.includes(k) && !CFG_SETS.includes(k);
+  p = p || {};
+  Object.keys(p.set || {}).forEach(k => { if (plain(k)) out[k] = cfgCopy(p.set[k]); });
+  (p.unset || []).forEach(k => { if (plain(k)) delete out[k]; });
+  CFG_LISTS.forEach(k => {
+    const d = p.lists && p.lists[k]; if (!d) return;
+    const del = new Set(d.del || []);
+    const list = (Array.isArray(out[k]) ? out[k] : []).filter(x => x && !del.has(x.id));
+    (d.set || []).forEach(it => {
+      if (!it || it.id === undefined || it.id === null || it.id === '') return;
+      const i = list.findIndex(x => x.id === it.id); if (i >= 0) list[i] = cfgCopy(it); else list.push(cfgCopy(it));
+    });
+    out[k] = Array.isArray(d.order) ? cfgOrder(list, d.order) : list;
+  });
+  CFG_SETS.forEach(k => {
+    const d = p.sets && p.sets[k]; if (!d) return;
+    const rm = new Set(d.rm || []), list = (Array.isArray(out[k]) ? out[k] : []).filter(v => !rm.has(v));
+    (d.add || []).forEach(v => { if (!list.includes(v)) list.push(v); });
+    out[k] = list;
+  });
+  return out;
+}
+// What changed from one copy of the settings to another, as a patch (null when nothing did).
+function cfgDiff(from, to) {
+  from = from || {}; to = to || {};
+  const p = {}, same = (a, b) => cjson(a) === cjson(b);
+  new Set(Object.keys(from).concat(Object.keys(to))).forEach(k => {
+    if (CFG_LISTS.includes(k)) {
+      const a = Array.isArray(from[k]) ? from[k].filter(x => x && x.id != null) : [], b = Array.isArray(to[k]) ? to[k].filter(x => x && x.id != null) : [];
+      const fm = new Map(a.map(x => [x.id, x])), tm = new Set(b.map(x => x.id));
+      const d = {set: b.filter(x => !fm.has(x.id) || !same(fm.get(x.id), x)).map(cfgCopy), del: a.filter(x => !tm.has(x.id)).map(x => x.id)};
+      const ids = l => l.map(x => x.id).join('\u0001');
+      if (ids(cfgApply({[k]: a}, {lists: {[k]: d}})[k]) !== ids(b)) d.order = b.map(x => x.id);
+      if (!d.set.length) delete d.set; if (!d.del.length) delete d.del;
+      if (Object.keys(d).length) (p.lists = p.lists || {})[k] = d;
+    } else if (CFG_SETS.includes(k)) {
+      const a = Array.isArray(from[k]) ? from[k] : [], b = Array.isArray(to[k]) ? to[k] : [];
+      const d = {add: b.filter(v => !a.includes(v)), rm: a.filter(v => !b.includes(v))};
+      if (!d.add.length) delete d.add; if (!d.rm.length) delete d.rm;
+      if (Object.keys(d).length) (p.sets = p.sets || {})[k] = d;
+    } else if (!(k in to) || to[k] === undefined) { if (k in from && from[k] !== undefined) (p.unset = p.unset || []).push(k); }
+    else if (!same(from[k], to[k])) (p.set = p.set || {})[k] = cfgCopy(to[k]);
+  });
+  return Object.keys(p).length ? p : null;
+}
+/* After a reply: a whole copy the script refused as stale (cfgRefused) means this phone's own changes go again, as
+   patches on the fresh copy (they are applied to it at once, and sent with the next sync). Patches still waiting that
+   were made on the same version as the ones just applied now build on the new version. Returns the patches to send again. */
+function cfgAfter(j, sent) {
+  if (!j || !j.cfgRev) return [];
+  const mine = sent.filter(o => o && o.t === 'cfgpatch'), back = j.cfgRefused ? mine.map(o => Object.assign({}, o, {base: j.cfgRev})) : [];
+  const bases = new Set(mine.map(o => o.base));
+  Sync.outbox.forEach(o => { if (o && o.t === 'cfgpatch' && bases.has(o.base)) o.base = j.cfgRev; });
+  Sync.cfgRev = j.cfgRev;
+  if (j.cfgRefused || j.cfgMerged) toast('Setup changed on another phone; your edits were re-applied', '', 5000);
+  return back;
+}
 const NEW_OPS = {
   remitem: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})},
   remitemdel: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})},
-  balset: {gs: 4, old: o => ({t: 'bal', date: o.date, values: clone(((state.balances || {})[o.date] || {}).values || {})})} // the whole date, merged on this phone
+  balset: {gs: 4, old: o => ({t: 'bal', date: o.date, values: clone(((state.balances || {})[o.date] || {}).values || {})})}, // the whole date, merged on this phone
+  cfgpatch: {gs: 5, old: o => state.config ? {t: 'config', config: clone(state.config), base: o.base || undefined} : null} // the whole settings (P3.5); a newer script refuses it if stale
 };
 const oldWay = o => { const k = o && NEW_OPS[o.t]; return k && !gsHas(k.gs) ? k.old(o) : null; };
 function wireOps(sent) {
@@ -3054,7 +3130,8 @@ function redoOld(wire) {
   return wire.map(oldWay).filter(w => { if (!w) return false; const s = JSON.stringify(w); if (seen.has(s)) return false; seen.add(s); return true; });
 }
 const API = {
-  async saveConfig(c) { queue({t: 'config', config: clone(c)}); },
+  // P3.5: just what changed from `from` (the settings this change was made on: Setup's copy as you opened it, else now)
+  async saveConfig(c, from) { const p = cfgDiff(from === undefined ? state.config : from, c); if (p) queue({t: 'cfgpatch', base: Sync.cfgRev || '', patch: p}); },
   async putTxn(t) { queue({t: 'txn', txn: txnBody(t)}); },
   async delTxn(id) { queue({t: 'deltxn', id}); },
   async putBalance(date, values) { queue({t: 'bal', date, values: clone(values)}); },
@@ -5905,7 +5982,7 @@ document.addEventListener('click', ev => {
 /* ---------- setup ---------- */
 function usedCats(X) { const u = {}; X.txns.forEach(t => { u[t.cat] = (u[t.cat] || 0) + 1; }); return u; }
 function renderSetup(X) {
-  if (!state.draft) state.draft = clone(state.config);
+  if (!state.draft) { state.draft = clone(state.config); state.draftBase = clone(state.config); } // P3.5: Save sends what changed from draftBase
   const ae = document.activeElement, focusId = ae && ae.id && ae.closest && ae.closest('#v-setup') ? ae.id : null;
   let sel = null; try { sel = ae && typeof ae.selectionStart === 'number' ? ae.selectionStart : null; } catch (e) {}
   const d = state.draft, used = usedCats(X);
@@ -6570,7 +6647,7 @@ function checkHtml(X) {
 }
 async function ckConfig(fn) {
   if (state.dirty) { toast('Save or discard your Setup changes first', 'bad'); return false; }
-  const cfg = clone(state.config); fn(cfg); await API.saveConfig(cfg); return true;
+  const from = clone(state.config), cfg = clone(state.config); fn(cfg); await API.saveConfig(cfg, from); return true;
 }
 async function ckMove(ts, card) { for (const t of ts) await API.putTxn(Object.assign({}, t, {card}), t._doc); }
 document.addEventListener('click', async ev => {
@@ -6868,7 +6945,7 @@ function migrateConfig(cfg) {
 }
 function runMigrations() {
   if (!state.config || state.dirty || !(Sync.me && Sync.me.role === 'Owner')) return;
-  if (Sync.outbox.some(o => o && (o.t === 'config' || o.t === 'replace'))) return; // a settings change is still on its way: wait for it
+  if (Sync.outbox.some(o => o && (o.t === 'config' || o.t === 'cfgpatch' || o.t === 'replace'))) return; // a settings change is still on its way: wait for it
   const cfg = migrateConfig(state.config); if (cfg) API.saveConfig(cfg);
 }
 /* What a Transfer category does comes from its role (P2.1): cardpay (a card bill payment), atm (cash from a bank into cash
@@ -7584,7 +7661,7 @@ function render() {
   renderDisc(X);
   renderTrend(X);
   if (!holdIfTyping('#v-check')) renderCheck(X);
-  if (!state.dirty && !holdIfTyping('#v-setup')) { state.draft = clone(state.config); renderSetup(X); }
+  if (!state.dirty && !holdIfTyping('#v-setup')) { state.draft = clone(state.config); state.draftBase = clone(state.config); renderSetup(X); }
   fillDatalists(X);
   setView(state.view);
   if (!render.shown) { render.shown = true; viewEntered(state.view, true); }
@@ -8020,7 +8097,7 @@ document.addEventListener('click', async ev => {
     delete d.cashStart; // cash in hand is the Cash balance recorded in Wealth
     if (problem) { state.setupErr = problem; renderSaveBar(); return; }
     const bh = budgetHistNext(state.config.budgetHist, state.config.categories, d.categories, cycleKeyOf(todayStr())); if (bh) d.budgetHist = bh; // P2.9: from this month on
-    try { await API.saveConfig(clone(d)); state.dirty = false; state.setupErr = ''; state.draft = null; toast('Setup saved'); render(); } catch (e) { state.setupErr = writeErr(e); renderSaveBar(); }
+    try { await API.saveConfig(clone(d), state.draftBase || state.config); state.dirty = false; state.setupErr = ''; state.draft = null; toast('Setup saved'); render(); } catch (e) { state.setupErr = writeErr(e); renderSaveBar(); }
   }
   else if (act === 'export-json') offerFile('budget-tracker-backup-' + todayStr() + '.json', JSON.stringify(backupObj(), null, 1), 'application/json');
   else if (act === 'export-csv') offerFile('budget-tracker-entries-' + todayStr() + '.csv', toCSV(ctx()), 'text/csv');

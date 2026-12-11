@@ -54,8 +54,9 @@ var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, 
 var CHUNK = 40000; // characters per Config cell
 /* P3.1: this file's version. Every reply carries it as gs (out()), so the app knows when the pasted script is older than
    it needs and says "paste the new Code.gs". Raise it whenever the app needs something new from the script:
-   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors · 3 remitem / remitemdel · 4 balset. */
-var GS_VERSION = 4;
+   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors · 3 remitem / remitemdel · 4 balset ·
+   5 cfgpatch, CFG_REV and a stale whole config refused. */
+var GS_VERSION = 5;
 // The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
@@ -85,6 +86,7 @@ function doPost(e) {
     if (!who.ok) return out(who);
     if (req.contacts) return out(contactsSync(req.contacts, who.user)); // Contacts page: its own spreadsheet, nothing else
     var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], remErrors = [], role = who.user.role, killErr = '', restore = null;
+    var cfgAt = {start: role === 'Entry' ? '' : cfgRevOf(props), refused: false, merged: false}; // P3.5: the settings version this request started from
     var rev = props.getProperty('REV') || '';
     if (!ops.length && req.since && rev && req.since === rev && !req.vault && !(Array.isArray(req.noteIds) && req.noteIds.length) && !who.session)
       return out({ok: true, same: true, rev: rev, me: who.user, at: Date.now(), lastBackup: role === 'Entry' ? undefined : lastBackup(props)});
@@ -100,7 +102,8 @@ function doPost(e) {
       if (op.t === 'adduser' || op.t === 'deluser') { userOp(ss, op, who.user); continue; }
       if (op.t === 'vput' || op.t === 'vdel') { vaultOps.push(op); continue; }
       if (REM_OPS[op.t]) { try { remOp(ss, props, op, who.user); } catch (x) { remErrors.push(remErr(op, x)); } continue; } // P3.2: the app is told
-      if (op.t === 'replace') { restore = replaceAll(ss, op); continue; } // the app is told how it went (reply.restore)
+      if (op.t === 'replace') { restore = replaceAll(ss, op); if (restore && restore.ok) newCfgRev(props); continue; } // the app is told how it went (reply.restore)
+      if (op.t === 'config' || op.t === 'cfgpatch') { cfgOp(ss, op, cfgAt); continue; } // P3.5: a patch, or a whole copy refused if it is stale
       if (op.t === 'cbase' || op.t === 'cbasedel') { baseOp(ss, op, who.user); continue; } // card baselines (never from an entry link: see ENTRY_OPS)
       if (op.t === 'nput' || op.t === 'ndel' || op.t === 'ndelall' || op.t === 'nmeta') { try { noteOp(ss, op, who.user); } catch (x) { noteErrors.push({id: (op.note || op).id, error: String(x && x.message || x)}); } continue; }
       applyOp(ss, op);
@@ -120,6 +123,7 @@ function doPost(e) {
     if (req.vault && who.user.role === 'Owner') reply.vault = readVault(ss);
     if (!lite && role !== 'Entry') { try { reply.rem = readRem(ss); } catch (x) {} }
     if (role !== 'Entry') reply.lastBackup = lastBackup(props); // Setup → Backup shows it
+    if (role !== 'Entry') { reply.cfgRev = cfgRevOf(props); if (cfgAt.refused) reply.cfgRefused = true; if (cfgAt.merged) reply.cfgMerged = true; } // P3.5
     if (req.pushKey && role !== 'Entry') { try { reply.vapid = vapidKeys(props).pub; } catch (x) { reply.vapidErr = String(x && x.message || x); } }
     // Notes can never stop the budget from syncing: if anything in them fails, the budget still goes through and the app is told.
     try {
@@ -600,6 +604,67 @@ function writeConfig(ss, cfg) {
   }
   if (data.length) sh.getRange(sh.getLastRow() + 1, 1, data.length, 3).setNumberFormat('@').setValues(data);
   refreshNames(ss, cfg);
+  newCfgRev(PropertiesService.getScriptProperties()); // P3.5: every change to the settings gets a new version
+}
+/* ---------- settings: just the change (P3.5) ----------
+   The settings have their own version, CFG_REV (Script Properties), new on every write. The app sends what it changed
+   as cfgpatch {base, patch}: list items by their id (categories, accounts, cards, cardsRemoved: set, del, order), checkOk
+   as a set (add, rm), and any other field whole (set, unset). A patch applies to the settings as they are now, so two
+   phones that change different things both keep their change; if it was made on an older copy (base is not the version
+   this request started from), the app is told (cfgMerged). A whole config op still works (older apps send no base), but
+   one made on an older copy (base given and stale) is refused (cfgRefused): the app applies its own change again to the
+   fresh copy and sends it as a patch. A patch sent twice changes nothing the second time. */
+var CFG_LISTS = ['categories', 'accounts', 'cards', 'cardsRemoved'], CFG_SETS = ['checkOk'];
+function cfgRevOf(props) { var r = props.getProperty('CFG_REV'); return r || newCfgRev(props); }
+function newCfgRev(props) { var r = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); props.setProperty('CFG_REV', r); return r; }
+function cfgCopy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+// Items of a list in the order given; an item the order doesn't know (added on another phone) stays after the one before it.
+function cfgOrder(list, order) {
+  var pos = {}, head = [], groups = [];
+  order.forEach(function (id, i) { if (pos[id] === undefined) pos[id] = i; });
+  list.forEach(function (x) { if (pos[x.id] !== undefined) groups.push([x]); else if (groups.length) groups[groups.length - 1].push(x); else head.push(x); });
+  groups.sort(function (a, b) { return pos[a[0].id] - pos[b[0].id]; });
+  return head.concat.apply(head, groups);
+}
+function cfgApply(cur, p) {
+  var out = cfgCopy(cur || {}) || {}, plain = function (k) { return CFG_LISTS.indexOf(k) < 0 && CFG_SETS.indexOf(k) < 0; };
+  p = p || {};
+  Object.keys(p.set || {}).forEach(function (k) { if (plain(k)) out[k] = cfgCopy(p.set[k]); });
+  (p.unset || []).forEach(function (k) { if (plain(k)) delete out[k]; });
+  CFG_LISTS.forEach(function (k) {
+    var d = p.lists && p.lists[k]; if (!d) return;
+    var del = {}; (d.del || []).forEach(function (id) { del[id] = 1; });
+    var list = (Array.isArray(out[k]) ? out[k] : []).filter(function (x) { return x && !del[x.id]; });
+    (d.set || []).forEach(function (it) {
+      if (!it || it.id === undefined || it.id === null || it.id === '') return;
+      for (var i = 0; i < list.length; i++) if (list[i].id === it.id) { list[i] = cfgCopy(it); return; }
+      list.push(cfgCopy(it));
+    });
+    out[k] = Array.isArray(d.order) ? cfgOrder(list, d.order) : list;
+  });
+  CFG_SETS.forEach(function (k) {
+    var d = p.sets && p.sets[k]; if (!d) return;
+    var rm = {}; (d.rm || []).forEach(function (v) { rm[v] = 1; });
+    var list = (Array.isArray(out[k]) ? out[k] : []).filter(function (v) { return !rm[v]; });
+    (d.add || []).forEach(function (v) { if (list.indexOf(v) < 0) list.push(v); });
+    out[k] = list;
+  });
+  return out;
+}
+function cfgOp(ss, op, at) {
+  var stale = !!op.base && op.base !== at.start, cur = readConfig(ss);
+  if (op.t === 'config') {
+    if (!op.config || !Array.isArray(op.config.categories)) return;
+    if (cur && JSON.stringify(cur) === JSON.stringify(op.config)) return; // already so (sent twice)
+    if (stale) { at.refused = true; return; } // made on an older copy: it would undo another phone's change
+    writeConfig(ss, op.config); return;
+  }
+  if (!op.patch || typeof op.patch !== 'object') return;
+  var next = cfgApply(cur, op.patch);
+  if (!Array.isArray(next.categories)) return;
+  if (cur && JSON.stringify(cur) === JSON.stringify(next)) return; // nothing changes (the same patch again)
+  writeConfig(ss, next);
+  if (stale) at.merged = true;
 }
 function maps(cfg) {
   var m = {cat: {}, catByName: {}, acct: {}, card: {}};
@@ -779,7 +844,7 @@ function applyOp(ss, op) {
   if (!op || !op.t) return;
   var cfg = readConfig(ss);
   switch (op.t) {
-    case 'config': if (op.config && Array.isArray(op.config.categories)) writeConfig(ss, op.config); break;
+    case 'config': if (op.config && Array.isArray(op.config.categories)) writeConfig(ss, op.config); break; // doPost sends these to cfgOp (P3.5)
     case 'txn': putTxn(ss, op.txn, cfg); break;
     case 'deltxn': deleteRowsWhere(ss.getSheetByName('Entries'), function (row) { return String(row[0]) === String(op.id); }); break;
     case 'bal': if (dstr(op.date)) putBalance(ss, dstr(op.date), op.values, cfg); break;

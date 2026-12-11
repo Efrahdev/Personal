@@ -19,7 +19,7 @@ const ACCTS = [{id: 'b1', name: 'HDFC Savings', cls: 'Bank'}, {id: 'cash', name:
 const CATS = Object.values(CM).concat([{id: 'atm', name: 'ATM', type: 'Transfer', role: 'atm'}, {id: 'move', name: 'Move money', type: 'Transfer'}]);
 
 function mk(opt = {}) {
-  const Sync = Object.assign({outbox: [], last: ms('2026-12-11T09:00:00'), err: '', gs: 4, me: {role: 'Owner'}, failed: null}, opt.sync);
+  const Sync = Object.assign({outbox: [], last: ms('2026-12-11T09:00:00'), err: '', gs: 5, me: {role: 'Owner'}, failed: null}, opt.sync);
   const l = ledger({cards: opt.cards || [CARD], bases: opt.bases || [], names: NAMES, sandbox: {Intl, Set, Sync, memOnly: () => opt.mem || 0, vaultBankLabel: () => 'HDFC ARHAAN'}});
   const cfg = l.sb.state.config;
   cfg.categories = CATS.slice(); cfg.accounts = (opt.accounts || ACCTS).slice(); cfg.checkOk = opt.ok || [];
@@ -96,16 +96,16 @@ test('guessed bank links are listed with Right and Change, and All correct when 
 
 test('this phone: changes stuck after a failed save count; offline does not; memory and an old script count', () => {
   const fail = {at: ms('2026-12-11T10:00:00'), code: 'no_answer', n: 2};
-  assert.deepEqual(Object.assign({}, mk({sync: {outbox: [{t: 'txn'}, {t: 'txn'}], failed: fail}}).sb.dcPhone(), {failed: null}), {out: 2, mem: 0, failed: null, stuck: true, gs: 4, need: 4, old: false, n: 1});
+  assert.deepEqual(Object.assign({}, mk({sync: {outbox: [{t: 'txn'}, {t: 'txn'}], failed: fail}}).sb.dcPhone(), {failed: null}), {out: 2, mem: 0, failed: null, stuck: true, gs: 5, need: 5, old: false, n: 1});
   assert.equal(mk({sync: {outbox: [{t: 'txn'}], failed: Object.assign({}, fail, {code: 'offline'})}}).sb.dcPhone().n, 0, 'offline is not a problem to fix');
   assert.equal(mk({sync: {outbox: [{t: 'txn'}], failed: Object.assign({}, fail, {at: ms('2026-12-11T08:00:00')})}}).sb.dcPhone().stuck, false, 'saved fine since');
   assert.equal(mk({mem: 3}).sb.dcPhone().n, 1);
   const old = mk({sync: {gs: 2}}), p = old.sb.dcPhone();
   assert.equal(p.old, true); assert.equal(p.n, 1);
   const html = old.sb.dcPhoneHtml(p);
-  assert.match(html, /Version 2\. This app needs version 4\. Paste the new Code\.gs/);
+  assert.match(html, /Version 2\. This app needs version 5\. Paste the new Code\.gs/);
   assert.match(mk({sync: {gs: -1}}).sb.dcPhoneHtml(mk({sync: {gs: -1}}).sb.dcPhone()), /Not known yet/);
-  assert.match(mk({sync: {gs: 4}}).sb.dcPhoneHtml(mk().sb.dcPhone()), /Version 4, up to date/);
+  assert.match(mk().sb.dcPhoneHtml(mk().sb.dcPhone()), /Version 5, up to date/);
   const f2 = mk({sync: {outbox: [{t: 'txn'}], failed: fail}}); assert.match(f2.sb.dcPhoneHtml(f2.sb.dcPhone()), /Last failed save.*the sheet&#39;s script didn&#39;t answer/);
 });
 

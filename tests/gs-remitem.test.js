@@ -106,5 +106,5 @@ test('an older Code.gs pasted after the change was queued: the ignored change is
   assert.deepEqual(redo.map(o => [o.t, o.items.map(x => x.id)]), [['remput', ['e:1', 'e:3']]]);
   const fl = X.fn(SRC, 'flush');
   assert.ok(fl.indexOf('redoOld(wire)') < fl.indexOf('takeReply(j)'), 'worked out before the reply replaces the phone\'s copy');
-  assert.match(fl, /Sync\.outbox\.unshift\(\.\.\.redo, \.\.\.back\)/);
+  assert.match(fl, /Sync\.outbox\.unshift\(\.\.\.redo, \.\.\.again, \.\.\.back\)/);
 });
