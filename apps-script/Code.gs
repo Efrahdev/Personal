@@ -1175,7 +1175,7 @@ function binNoteFile(fileId) {
   try { var f = DriveApp.getFileById(fileId); if (inNotesFolder(f)) f.setTrashed(true); } catch (e) {}
 }
 
-/* Run on a TEST COPY of the spreadsheet (its name must contain TEST), from its own script editor: choose setupTestCopy,
+/* Run on the copied spreadsheet that new-budget uses (any name), from its own script editor: choose setupTestCopy,
    then Run. Run it again until the log says "done": a big Notes tab is copied in parts. Safe to run again at any time.
    It never changes, moves or bins the live note files: it only makes copies of them. */
 function setupTestCopy() {
@@ -1184,7 +1184,6 @@ function setupTestCopy() {
     if (p.getProperty('SHEET_MODE') === 'live') { Logger.log('Stopped: keepThisSheet() was run here, so this is the live sheet. setupTestCopy() is only for a test copy.'); return; }
     Logger.log('done: this test copy is already set up.'); return;
   }
-  if (!/\btest\b/i.test(ss.getName())) { Logger.log('Stopped: the spreadsheet name must contain TEST, for example "Budget Tracker data (TEST COPY)". This keeps setupTestCopy() off the live sheet.'); return; }
   var pr = null;
   try { pr = JSON.parse(p.getProperty(SETUP_KEY) || 'null'); } catch (e) { pr = null; }
   if (!pr || pr.sheet !== sheetId) pr = null; // progress from another spreadsheet means nothing here

@@ -119,10 +119,6 @@ test('setupTestCopy works in batches, keeps its progress and never copies a file
 });
 
 test('setupTestCopy refuses the live sheet', () => {
-  const named = loadCode({sheetName: 'Budget Tracker data', props: LIVE_PROPS, setup: liveNotes});
-  named.gs.setupTestCopy();
-  assert.ok(/^Stopped: the spreadsheet name must contain TEST/.test(named.logs[0]));
-  assert.equal(named.store.APP_KEY, 'old-setup-key', 'nothing deleted');
   const bound = loadCode({props: Object.assign({}, LIVE_PROPS, {BOUND_SHEET: 'sheet_test_copy', SHEET_MODE: 'live'}), setup: liveNotes});
   bound.gs.setupTestCopy();
   assert.ok(/^Stopped: keepThisSheet\(\) was run here/.test(bound.logs[0]));

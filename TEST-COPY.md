@@ -5,8 +5,7 @@ live notes or the live contacts. These steps give it its own copy of each. Do th
 the owner. Nothing here changes the live Sheet, its script or the live app.
 
 1. In Google Drive, open **Budget Tracker data** → **File → Make a copy**. Name it **Budget Tracker data (TEST COPY)**.
-   The name must contain the word TEST: the set-up in step 5 refuses any other name, so it can never run on the live
-   Sheet. If Google offers "Share it with the same people", **untick** it, so your family doesn't see two sheets.
+   Any name works. If Google offers "Share it with the same people", **untick** it, so your family doesn't see two sheets.
 2. (Optional, only if you want to test Contacts.) Open **Budget Tracker contacts** → **File → Make a copy** → name it
    **Budget Tracker contacts (TEST COPY)**. Copy its ID from the address bar (the long part between `/d/` and `/edit`).
 3. Open the copied data Sheet → **Extensions → Apps Script**. The copy already has an old copy of the script. Select
