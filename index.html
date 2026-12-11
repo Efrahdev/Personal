@@ -3650,6 +3650,14 @@ function queueNote(op) {
   for (let i = Sync.outbox.length - 1; i >= (Sync.busy ? Sync.inFlight : 0); i--) { const o = Sync.outbox[i]; if (o && o.t === op.t && idOf(o) === id) Sync.outbox.splice(i, 1); }
   Sync.outbox.push(op);
 }
+// Drops every waiting upload (nput) and label change (nmeta) of a note that has not left the phone. Says whether one
+// is on its way right now (sent in the request still running), which nothing can call back.
+function noteUnqueue(id) {
+  const mine = o => !!o && (o.t === 'nput' ? (o.note || {}).id === id : o.t === 'nmeta' && o.id === id);
+  const from = Sync.busy ? Sync.inFlight : 0;
+  for (let i = Sync.outbox.length - 1; i >= from; i--) if (mine(Sync.outbox[i])) Sync.outbox.splice(i, 1);
+  return Sync.outbox.slice(0, from).some(mine);
+}
 // Note text only. "lite" asks the script to skip reading the whole budget (a newer script does; an older one sends
 // it anyway and it is ignored here), so this never touches budget data or unsent changes.
 async function noteFetch(ids) {
@@ -3821,7 +3829,11 @@ function deleteNote(id, all) { // all: delete for everyone (the author always do
   const g = (state.notes || []).find(x => x.id === id), theirs = !!g && g.mine === false;
   if (all && theirs && !canGuestShare()) { toast('Deleting for everyone needs the latest Apps Script in the sheet (see README)', 'bad', 6000); return false; }
   clearTimeout(N.timer); delete N.local[id]; delete N.meta[id];
-  if (g) { N.del[id] = all && theirs ? 2 : 1; if (Sync.notesOk && (!theirs || canGuestMeta())) { Sync.outbox.push({t: all && theirs ? 'ndelall' : 'ndel', id}); saveCache(); setTimeout(flush, 300); } }
+  // Copies of this note still waiting on the phone go (a lone upload would bring the note back). A copy already on its
+  // way may still make or change the file, so then a delete always follows, even for a note the list never showed.
+  const flying = noteUnqueue(id);
+  if (g || flying) { N.del[id] = all && theirs ? 2 : 1; if (Sync.notesOk && (!theirs || canGuestMeta())) { Sync.outbox.push({t: all && theirs ? 'ndelall' : 'ndel', id}); setTimeout(flush, 300); } }
+  saveCache(); // also so the dropped copies never come back from the saved outbox
   saveNotes();
   toast(theirs && !all ? 'Removed from your notes. The person who wrote it, and anyone else, still has it' : 'Note deleted' + (g ? ' (it goes to the Drive bin)' : ''));
   return true;
