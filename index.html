@@ -3049,7 +3049,8 @@ function ctx() {
   const live = {};
   c.accounts.forEach(a => { if (isLiveAcct(a) && latest[a.id]) live[a.id] = []; });
   txns.forEach(t => { const a = t.inv && am[t.inv]; if (a && !a.pay && isInvest(t.cat, cm) && !live[a.id]) { if (!latest[a.id]) latest[a.id] = {v: 0, date: '', at: 0}; live[a.id] = []; } });
-  txns.forEach(t => moneyMoves(t, X).forEach(m => { const L = latest[m.id]; if (live[m.id] && m.v && afterRecord(t, L)) live[m.id].push({t, v: m.v}); }));
+  const today = todayStr();
+  txns.forEach(t => moneyMoves(t, X).forEach(m => { const L = latest[m.id]; if (live[m.id] && m.v && countsLive(t, L, today)) live[m.id].push({t, v: m.v}); }));
   Object.entries(live).forEach(([id, moves]) => {
     const L = latest[id], delta = r2(moves.reduce((x, m) => x + m.v, 0));
     latest[id] = {v: r2(L.v + delta), date: L.date, at: L.at, rec: L.v, moves, delta};
@@ -3067,6 +3068,11 @@ const isLiveAcct = a => !!a && !a.pay && (a.cls === 'Bank' || a.cls === 'Cash');
 // A balance typed for an earlier day has no moment, so it stands for the end of that day (entries dated later count).
 // The sheet keeps an entry's "Created at" to the whole second, so the same second counts as after.
 function afterRecord(t, L) { return L.at ? Math.floor((+t.at || 0) / 1000) >= Math.floor(L.at / 1000) : t.date > L.date; }
+// Does an entry move a live balance today? R5 (P2.2): one dated after today is scheduled and waits for its day. From
+// that day it counts if it is dated after the recorded balance's day (money that moves later can't be inside an earlier
+// balance, even if the entry was typed first) or was added after the record (the owner's rule above).
+const isSched = (t, today) => t.date > (today || todayStr());
+function countsLive(t, L, today) { return !isSched(t, today) && (t.date > L.date || afterRecord(t, L)); }
 // Which account an entry's money really sits in. Cash entries say 'cash' (the Cash account, whatever its id); a Bank
 // button from the Vault can be a stand-in ("pay") account linked to a Wealth account. Everything goes through this.
 function acctResolver(c) {
@@ -3392,7 +3398,7 @@ function renderEntries(X) {
       const ty = X.typeOf(t), c = X.cm[t.cat];
       const meta = [t.note, cardInfo(t, X), t.acct === 'cash' ? 'Cash' : X.am[t.acct] && X.am[t.acct].name, t.member].filter(Boolean).map(esc).join(' · ');
       return `<button class="erow" type="button" data-act="edit" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}">${catIco(c)}
-        <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${(tg => tg.length ? ` <span class="etags">${tg.map(esc).join(' · ')}</span>` : '')([ty === 'Transfer' && 'Transfer', t.refund && 'Refund', t.tag].filter(Boolean))}</span>
+        <span class="l"><span class="t1">${esc(c ? c.name : 'Unlisted')}${(tg => tg.length ? ` <span class="etags">${tg.map(esc).join(' · ')}</span>` : '')([isSched(t) && 'Scheduled', ty === 'Transfer' && 'Transfer', t.refund && 'Refund', t.tag].filter(Boolean))}</span>
         <span class="t2">${meta || '&nbsp;'}</span></span>
         <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`; }).join('')}</div>`; }).join('');
   paint($('#entriesBody'), `<div class="card ledger">${html || `<div class="empty">No entries match. ${(fc.value || ft || q || fp.value) ? 'Clear the filters to see everything in ' + cycleLabel(state.cur) + '.' : 'Tap + to add one.'}</div>`}
@@ -5317,7 +5323,7 @@ function entLine(t, X, v) {
   // A bank-to-investment entry reads "HDFC Arhaan → PPF" (P2.12: the arrow was lost to operator order).
   const c = X.cm[t.cat], how = t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash'
     : [(X.am[t.acct] || {}).name || '', t.inv && X.am[t.inv] ? '→ ' + X.am[t.inv].name : ''].filter(Boolean).join(' ');
-  return {label: t.note || (c ? c.name : 'Unlisted'), sub: [fmtDM(t.date), t.note && c ? c.name : '', how, t.refund ? 'refund' : ''].filter(Boolean).join(' · '), v, t};
+  return {label: t.note || (c ? c.name : 'Unlisted'), sub: [fmtDM(t.date), isSched(t) ? 'scheduled' : '', t.note && c ? c.name : '', how, t.refund ? 'refund' : ''].filter(Boolean).join(' · '), v, t};
 }
 const byDateDesc = (a, b) => a.date === b.date ? (b.at || 0) - (a.at || 0) : (a.date < b.date ? 1 : -1);
 function spendLines(list, X) { return list.slice().sort(byDateDesc).map(t => entLine(t, X, t.refund ? -t.amount : t.amount)); }
@@ -6081,6 +6087,13 @@ function cuDiff(L, o) {
   const nb = r2(CU.mode === 'set' ? v : base + by);
   return {d: r2(nb - calc), base, nb, fold: own, own: own ? st.billed : 0};
 }
+// The date a bill change is saved on, so it counts now and still lands on that bill (R5, §3.4): "owed now" is today
+// (it lands on the next bill); a closed bill keeps its Stmt Date; the open bill is today; a later bill its first day.
+function cuAdjDate(o, L) {
+  const today = todayStr(); if (o.key === 'owed') return today;
+  if (o.sd <= today) return o.sd;
+  const start = addDays(stepStmt(o.sd, L.S, -1), 1); return start > today ? start : today;
+}
 const cuCard = () => cardList().find(k => k.id === CU.id);
 function cuOpt(B) { return B.list.find(o => o.key === CU.key) || B.list[0]; }
 function openCardUpd(id, tab) {
@@ -6109,7 +6122,7 @@ function cuFill(fresh) {
   const row = (t1, t2, amt, neg, btn) => `<div class="li adjrow"><div class="l"><div class="t1">${t1}</div><div class="t2">${t2}</div></div><div style="display:flex;gap:10px;align-items:center"><span class="amt num${neg ? ' neg' : ''}">${amt}</span>${btn}</div></div>`;
   paint($('#cuHist'), hist.length || fixes.length ? `<div class="cu-ht">Changes on this card</div><div class="list adjlist">${fixes.map(s => row('Your figure for this bill', 'Stmt Date ' + fmtDate(s.sd) + ' · worked out ' + rs(s.calc), rs(s.billed), false,
       `<button class="icon-btn" type="button" data-act="cu-unfix" data-sd="${s.sd}" aria-label="Clear your figure">×</button>`)).join('')}${hist.map(t => row(esc(t.note && t.note !== ADJ_TAG ? t.note : 'Adjustment'),
-      (isCardAdj(t.cat, X.cm) ? 'Stmt Date ' + fmtDate(t.date) : 'counts in ' + cycleLabel(cycleKeyOf(t.date)) + ' · ' + fmtDM(t.date)) + (t.at > 1000 ? ' · made ' + fmtDM(new Date(t.at).toISOString().slice(0, 10)) : ''),
+      (isCardAdj(t.cat, X.cm) ? fmtDate(t.date) + ' · bill of ' + fmtDM(stmtFor(t.date, L.S)) + (isSched(t) ? ' · scheduled' : '') : 'counts in ' + cycleLabel(cycleKeyOf(t.date)) + ' · ' + fmtDM(t.date)) + (t.at > 1000 ? ' · made ' + fmtDM(new Date(t.at).toISOString().slice(0, 10)) : ''),
       (t.refund ? '− ' : '+ ') + rs(t.amount), t.refund, `<button class="icon-btn" type="button" data-act="cu-del" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}" aria-label="Delete adjustment">×</button>`)).join('')}</div>` : '');
 }
 function cuPreview(L) {
@@ -6231,7 +6244,7 @@ $('#cuForm').addEventListener('submit', async ev => {
     let t = null;
     if (Math.abs(r.d) >= 0.005) {
       const cat = await ensureCardAdjCat();
-      t = {id: newId(), date: o.sd, amount: Math.abs(r.d), cat: cat.id, acct: '', card: card.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: r.d < 0, note: note ? what + ' · ' + note : what};
+      t = {id: newId(), date: cuAdjDate(o, L), amount: Math.abs(r.d), cat: cat.id, acct: '', card: card.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: r.d < 0, note: note ? what + ' · ' + note : what};
       await API.putTxn(t);
     }
     if (r.fold) await API.putFix(card.id, o.sd, null);
@@ -6437,7 +6450,7 @@ const PAID_EPS = 1;
 const dueOf = (card, sd) => card && +card.dueDay ? dueFor(sd, dayOf(card.dueDay, 1)) : addDays(sd, 20);
 function cardLedger(card, X) {
   const S = dayOf(card.stmtDay, 1), D = +card.dueDay ? dayOf(card.dueDay, 1) : null, today = todayStr();
-  const charges = [], pays = [], before = [];
+  const charges = [], pays = [], before = [], sched = [];
   const openB = +card.openBilled || 0, openU = +card.openUnbilled || 0;
   const openDate = /^\d{4}-\d{2}-\d{2}$/.test(card.openDate || '') ? card.openDate : null;
   X.txns.forEach(t => {
@@ -6445,8 +6458,11 @@ function cardLedger(card, X) {
     // What you owed when you started tracking already holds everything dated before that day.
     // Except an entry made after you typed those figures (openAt), or one you told the check to count (incl).
     if (openDate && (openB || openU) && t.date < openDate && t.tag !== ADJ_TAG && !(card.openAt && (+t.at || 0) >= card.openAt) && !(card.incl || []).includes(t.id)) { before.push(t); return; }
-    if (isCardPay(t.cat, X.cm)) pays.push({date: t.date, v: t.amount, t});
-    else { const credit = t.refund || X.typeOf(t) === 'Income'; charges.push({date: t.date, v: credit ? -t.amount : t.amount, t, sd: stmtFor(t.date, S)}); }
+    const pay = isCardPay(t.cat, X.cm), credit = !pay && (t.refund || X.typeOf(t) === 'Income');
+    // R5 (P2.2): an entry dated after today is scheduled. It is shown, but counts in no bill, payment or "owed" until its day.
+    if (t.date > today) { sched.push({date: t.date, v: pay ? t.amount : credit ? -t.amount : t.amount, t, pay, sd: pay ? '' : stmtFor(t.date, S)}); return; }
+    if (pay) pays.push({date: t.date, v: t.amount, t});
+    else charges.push({date: t.date, v: credit ? -t.amount : t.amount, t, sd: stmtFor(t.date, S)});
   });
   let sd0 = null, sd1 = null;
   if (openDate && (openB || openU)) { const s0 = stmtFor(openDate, S); sd0 = s0 === openDate ? s0 : stepStmt(s0, S, -1); sd1 = stepStmt(sd0, S, 1); }
@@ -6475,29 +6491,50 @@ function cardLedger(card, X) {
     s.onTime = paidBy + PAID_EPS > cumDue;
   });
   const closed = stmts.filter(s => s.closed), open = stmts.filter(s => !s.closed);
-  const nextSt = open[0] || null, later = open.slice(1);
-  return {card, S, D, stmts, closed, nextSt, later, charges, pays, before, sd0, openB, openU, openDate,
+  const nextSt = open[0] || null, later = open.slice(1), unpaid = closed.filter(s => s.left >= PAID_EPS);
+  // A scheduled payment dated on or before a bill's Pay By that covers what is left keeps its reminder quiet ("Payment
+  // scheduled 24 Dec"). Scheduled payments go to the oldest unpaid bill first, like payments made.
+  const sp = sched.filter(x => x.pay && x.v > 0).map(x => ({date: x.date, v: x.v})).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  unpaid.forEach(s => { let need = s.left, last = '';
+    sp.forEach(p => { if (need < PAID_EPS || p.v <= 0 || p.date > s.due) return; const take = Math.min(p.v, need); p.v = r2(p.v - take); need = r2(need - take); last = p.date; });
+    s.schedBy = need < PAID_EPS ? last : ''; });
+  const L = {card, S, D, today, stmts, closed, nextSt, later, charges, pays, before, sched, sd0, openB, openU, openDate,
     laterAmt: r2(later.reduce((a, s) => a + s.left, 0)),
-    dueNow: r2(closed.filter(s => s.left >= PAID_EPS).reduce((a, s) => a + s.left, 0)),
-    unpaid: closed.filter(s => s.left >= PAID_EPS),
-    credit: pool, owed: r2(stmts.reduce((a, s) => a + s.left, 0) - pool)};
+    dueNow: r2(unpaid.reduce((a, s) => a + s.left, 0)),
+    unpaid,
+    schedSpend: r2(sched.filter(x => !x.pay).reduce((a, x) => a + x.v, 0)), schedPay: r2(sched.filter(x => x.pay).reduce((a, x) => a + x.v, 0)),
+    credit: pool};
+  L.owed = r2(cardOwedAsOf(L, today)); // R6: what you owe now is always what you owe as of today
+  return L;
 }
+// What the card owed at the end of day d. Entries dated after today are scheduled: they are in neither charges nor pays,
+// so they count here only from their day (in a later ledger). A typed bill figure counts from its Stmt Date, and the
+// open bill's from today.
 function cardOwedAsOf(L, d) {
   let v = 0;
   if (L.sd0 && L.openDate <= d) v += L.openB + L.openU;
   L.charges.forEach(c => { if (c.date <= d) v += c.v; });
   L.pays.forEach(p => { if (p.date <= d) v -= p.v; });
-  L.stmts.forEach(s => { if (s.own && s.sd <= d) v += s.billed - s.calc; });
+  L.stmts.forEach(s => { if (s.own && (s.sd <= d || (L.today && d >= L.today && s.start <= d))) v += s.billed - s.calc; });
   return v;
 }
 function stStatus(s) {
   if (!s.closed) return {t: 'Stmt Date ' + fmtDM(s.sd), c: ''};
   if (s.billed <= 0) return {t: 'Nothing to pay', c: 'good'};
   if (s.left < PAID_EPS) return s.onTime ? {t: 'Paid', c: 'good'} : {t: 'Paid late', c: 'warn'};
+  if (s.schedBy) return {t: 'Payment scheduled ' + fmtDM(s.schedBy), c: ''};
   const days = dayDiff(parseYmd(todayStr()), parseYmd(s.due));
   if (days < 0) return {t: 'Overdue by ' + (-days) + (days === -1 ? ' day' : ' days'), c: 'bad'};
   if (days === 0) return {t: 'Due today', c: 'bad'};
   return {t: 'Due in ' + days + (days === 1 ? ' day' : ' days'), c: days <= 5 ? 'warn' : ''};
+}
+// One line for a card's scheduled entries (R5): "Scheduled: + ₹2,500 spends, − ₹10,000 payments, from 20 Dec".
+function schedText(L) {
+  if (!L.sched || !L.sched.length) return '';
+  const first = L.sched.reduce((a, x) => x.date < a ? x.date : a, L.sched[0].date);
+  const parts = [Math.abs(L.schedSpend) >= 0.005 ? (L.schedSpend < 0 ? '− ' : '+ ') + rs(Math.abs(L.schedSpend)) + (L.schedSpend < 0 ? ' refunds' : ' spends') : '',
+    L.schedPay >= 0.005 ? '− ' + rs(L.schedPay) + ' payments' : ''].filter(Boolean);
+  return 'Scheduled: ' + (parts.join(', ') || L.sched.length + ' entr' + (L.sched.length === 1 ? 'y' : 'ies')) + ', from ' + fmtDM(first) + '. Not in Total owed until then.';
 }
 // Overview card summary: three headline figures, then every bill as a dated row, most urgent first.
 function cardStripHtml(X) {
@@ -6721,6 +6758,7 @@ function tileHtml(L) {
     <div class="ct-grid"><div class="ct-box">${billBox}</div><div class="ct-box">${nextBox}</div></div>
     ${L.laterAmt > 0.005 ? `<div class="ct-extra">Later bills: <b>${rs(L.laterAmt)}</b>, from entries dated after ${fmtDM(n.sd)}.</div>` : ''}
     ${L.credit > 0.005 ? `<div class="ct-extra">You have paid <b>${rs(L.credit)}</b> more than you owe. It will reduce your next bill.</div>` : ''}
+    ${schedText(L) ? `<div class="ct-extra">${esc(schedText(L))}</div>` : ''}
     ${isEntry() ? '' : `<div class="ct-acts"><button class="btn sm" type="button" data-act="card-upd" data-id="${esc(c.id)}">Update card</button><button class="btn ghost sm" type="button" data-act="card-upd" data-tab="conf" data-id="${esc(c.id)}">Card settings</button></div>`}
     ${ctEntries(L)}
     <details class="ct-hist" data-card="${esc(c.id)}"${state.openHist[c.id] ? ' open' : ''}><summary>Bills and what is on them</summary>
@@ -6741,7 +6779,8 @@ function ctEntries(L) {
     if (s.own && Math.abs(s.billed - s.calc) > 0.004) items.push(`<li class="ce-r adj"><span class="ce-d"><b>Your typed figure for this bill</b><small>Worked out ${rs(s.calc)}</small></span><span class="ce-v num${s.billed - s.calc < 0 ? ' neg' : ''}">${s.billed - s.calc < 0 ? '− ' : '+ '}${rs(Math.abs(s.billed - s.calc))}</span></li>`);
     return `<div class="ce-g"><div class="ce-h"><span>${s.closed ? 'Bill · Stmt Date ' : 'Next bill · Stmt Date '}${fmtDM(s.sd)}</span>${s.closed ? `<span class="chip ${st.c}">${esc(st.t)}</span>` : '<span></span>'}<b class="num">${rs(s.billed)}</b></div><ul>${items.join('')}</ul></div>`; });
   if (L.pays.length) groups.push(`<div class="ce-g"><div class="ce-h"><span>Payments made</span><span></span><b class="num">− ${rs(L.pays.reduce((a, p) => a + p.v, 0))}</b></div><ul>${L.pays.slice().sort((a, b) => byDateDesc(a.t, b.t)).map(p => row(p.t, -p.v, '')).join('')}</ul></div>`);
-  const n = L.charges.length + L.pays.length;
+  if (L.sched.length) groups.unshift(`<div class="ce-g"><div class="ce-h"><span>Scheduled · counts from its date</span><span></span><b class="num"></b></div><ul>${L.sched.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(x => row(x.t, x.pay ? -x.v : x.v, x.pay ? 'payment' : x.v < 0 ? 'refund' : '')).join('')}</ul></div>`);
+  const n = L.charges.length + L.pays.length + L.sched.length;
   return `<details class="ct-ent" data-ent="${esc(c.id)}"${open ? ' open' : ''}><summary>Entries on this card <span class="muted">${n} ${n === 1 ? 'entry' : 'entries'}</span></summary>
     ${groups.length ? groups.join('') : '<p class="hint" style="margin:0;padding:4px 18px 14px">No entries on this card yet.</p>'}</details>`;
 }
@@ -6774,7 +6813,7 @@ function renderCards(X) {
     </div></section>`;
   const rowsB = []; let tot = 0;
   Ls.forEach(L => {
-    const g = {}; L.charges.filter(ch => cycleKeyOf(ch.date) === state.cur).forEach(ch => { g[ch.sd] = (g[ch.sd] || 0) + ch.v; });
+    const g = {}; L.charges.concat(L.sched.filter(x => !x.pay)).filter(ch => cycleKeyOf(ch.date) === state.cur).forEach(ch => { g[ch.sd] = (g[ch.sd] || 0) + ch.v; });
     Object.keys(g).sort().forEach(sd => { tot += g[sd]; const s = L.stmts.find(x => x.sd === sd), st = s ? stStatus(s) : null;
       rowsB.push(`<tr><td>${esc(L.card.name)}</td><td data-l="Stmt Date">${fmtDate(sd)}</td><td data-l="Pay By">${fmtDate(dueOf(L.card, sd))}</td><td class="n" data-l="Spent this budget cycle">${rs(g[sd])}</td><td data-l="Bill status">${st ? `<span class="chip ${st.c}">${st.t}</span>` : '—'}</td></tr>`); });
   });
@@ -7114,7 +7153,9 @@ function impactLines(oldT, newT, X0, X1) {
     if (!isLiveAcct(a)) return;
     if (!L) { warn.push(a.name + ' has no balance yet. Record one in Wealth and every entry from then on moves it.'); return; }
     if (Math.abs(d) > 0.004) { out.push(a.name + ': ' + rs(S0['a:' + id] || 0) + ' → ' + rs(S1['a:' + id])); return; }
-    const stuck = uses.find(u => u.X === X1 && u.v && !afterRecord(u.t, L));
+    const later = uses.find(u => u.X === X1 && u.v && isSched(u.t));
+    if (later) { out.push(a.name + ': scheduled, moves on ' + fmtDM(later.t.date)); return; }
+    const stuck = uses.find(u => u.X === X1 && u.v && !countsLive(u.t, L));
     if (stuck) warn.push(a.name + ' stays ' + rs(L.v) + ': this is inside the balance you recorded on ' + fmtDM(L.date) + (L.at ? ' at ' + fmtTime(L.at) : '') + '. Use Update balance if that figure is wrong.');
   });
   cards.forEach((uses, id) => {
@@ -7126,6 +7167,7 @@ function impactLines(oldT, newT, X0, X1) {
       if (L0 && L0.sd0 && u0.t.date === L0.openDate) warn.push(k.name + ': dated ' + fmtDM(L0.openDate) + ', the day your starting figure in Setup is from. If that figure already includes it, it now counts twice: set As of to the next day.');
       return; }
     const u = uses.find(x => x.X === X1); if (!u) return;
+    if (isSched(u.t)) { out.push(k.name + ': scheduled, counts from ' + fmtDM(u.t.date)); return; }
     const L = cardLedger(k, X1);
     if (L.before.some(t => t.id === u.t.id)) warn.push(k.name + ': dated before ' + fmtDM(L.openDate) + ', so it is inside what you owed when you started tracking (Card bills → Card settings).');
     else { const st = L.stmts.find(s => s.own && s.items.some(i => i.t.id === u.t.id)); if (st) warn.push(k.name + ': you typed the bill for Stmt Date ' + fmtDM(st.sd) + ' yourself (' + rs(st.billed) + '), so it stays. Clear that figure in Card bills to use the entries.'); }
@@ -8888,7 +8930,7 @@ const remAt = ms => fmtDM(ymd(new Date(ms))) + ', ' + fmtTime(ms);
 // Card bills that are billed and not fully paid, from the same ledger as Card bills and Overview.
 function remCards(X) {
   return cardList().flatMap(k => { const L = cardLedger(k, X);
-    return L.unpaid.map(s => ({id: 'card:' + k.id + ':' + s.sd, kind: 'card', title: k.name + ' bill', due: s.due, amount: r2(s.left), card: k.id})); }); // the exact rest, paise too (P2.13)
+    return L.unpaid.filter(s => !s.schedBy).map(s => ({id: 'card:' + k.id + ':' + s.sd, kind: 'card', title: k.name + ' bill', due: s.due, amount: r2(s.left), card: k.id})); }); // the exact rest, paise too (P2.13)
 }
 function remAll(X) { const R = remState(); return R.items.concat(X ? remCards(X) : R.auto); }
 // Not done or dismissed, and not long past. Each carries its key, end-of-day time and hours left.
