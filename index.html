@@ -2706,9 +2706,12 @@ function writeErr(e) {
 const LS_CONN = NB.bt + 'conn.v1', LS_OUT = NB.bt + 'outbox.v1', LS_CACHE = NB.bt + 'cache.v1';
 // The address of the Apps Script back end and the Google sign-in client. Neither is secret:
 // the script only answers people who sign in with an email on the sheet's Users tab.
-const API_URL = 'https://script.google.com/macros/s/AKfycbzMb_87-nOMCRF10ieNSvUPlBLcIbu6PhpqQHw8riETufRlKF2ZEdBFttyMZc8Rwngg/exec';
+// Step 0: only the live app (/budget/) uses the live script. A test copy uses only the script address typed on its
+// sign-in screen (Sync.api, kept with the sign-in), never the live one; with none it sends nothing anywhere.
+const API_URL = NB.live ? NB.liveApi : '';
 const GOOGLE_CLIENT_ID = '';
-const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0 };
+const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '' };
+function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : ''; }
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
 /* ---------- device storage ----------
    localStorage holds only ~5 MB, shared by the sheet copy, unsent changes and (until Nov 2026) every note, and a full
@@ -2742,7 +2745,9 @@ function storageFull() { if (storageFull.said) return; storageFull.said = true; 
 // person) and normally says yes for an installed app.
 function keepStorage() { try { const s = navigator.storage; if (s && s.persist) s.persisted().then(p => p || s.persist()).catch(() => {}); } catch (e) {} }
 function writeConn(c) {
-  c = Object.assign({}, c, {t: Date.now()}); IDB.conn = c;
+  c = Object.assign({}, c, {t: Date.now()});
+  if (!NB.live && c.api === undefined) c.api = Sync.api; // a test copy keeps its script address with the sign-in
+  IDB.conn = c;
   let ok = false;
   try { localStorage.setItem(LS_CONN, JSON.stringify(c)); ok = true; } catch (e) {}
   if (IDB.db) idbPut('conn', c).catch(() => { if (!ok) storageFull(); }); else if (!ok) storageFull();
@@ -2817,11 +2822,13 @@ function fromServer(d) {
   if (state.config) (d.txns || []).forEach(placeTxn);
 }
 async function call(ops, auth = {}) {
+  const url = apiUrl();
+  if (!url) throw {code: 'no_script'}; // a test copy with no script address: nothing is sent
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 45000);
   const body = Object.assign({session: Sync.session || undefined, key: Sync.session ? undefined : (Sync.key || undefined)}, auth, {ops});
   try {
     // A plain-text body keeps this a "simple" request, so Google's web app answers without a CORS preflight.
-    const r = await fetch(API_URL, {method: 'POST', body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal});
+    const r = await fetch(url, {method: 'POST', body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal});
     const j = await r.json().catch(() => null);
     if (!j) throw {code: 'bad_reply'};
     if (!j.ok) throw {code: j.error || 'failed'};
@@ -2833,7 +2840,7 @@ async function call(ops, auth = {}) {
   } finally { clearTimeout(to); }
 }
 async function flush() {
-  if (!signedIn()) return;
+  if (!signedIn() || !apiUrl()) return;
   if (Sync.busy) { Sync.again = true; return; }
   Sync.busy = true; Sync.again = false;
   const sent = Sync.outbox.slice(0, 200); Sync.inFlight = sent.length;
@@ -6701,6 +6708,10 @@ function render() {
     VIEWS.forEach(n => { $('#v-' + n).hidden = true; }); closeWhy();
     gate.hidden = false; if (!holdIfTyping(gate)) paint(gate, killedHtml()); return;
   }
+  if (!NB.live && !apiUrl()) { // a test copy with no script address: only the box (nothing is sent anywhere)
+    VIEWS.forEach(n => { $('#v-' + n).hidden = true; }); closeWhy();
+    gate.hidden = false; if (!holdIfTyping(gate)) renderSignIn(gate); return;
+  }
   if (!state.config) {
     VIEWS.forEach(n => { $('#v-' + n).hidden = true; }); closeWhy();
     const known = state.got.config;
@@ -7911,14 +7922,41 @@ function signInMsg(code, email) {
   if (code === 'bad_token') return 'Google sign-in could not be checked. Try again.';
   if (code === 'no_answer' || code === 'bad_reply') return "The sheet's script didn't answer. In Apps Script, open Deploy → Manage deployments → pencil, set Who has access to <b>Anyone</b>, pick New version, and Deploy.";
   if (code === 'offline') return 'This phone is offline. Connect to the internet and try again.';
+  if (code === 'no_script') return 'This test copy has no script address yet. Paste it below, then try again.';
   return "Couldn't reach the sheet. Check the internet connection, then try again.";
 }
 const LS_EMAIL = NB.bt + 'email.v1';
+/* Step 0: the sign-in screen of a test copy (any address but /budget/) asks for the script address and shows the one
+   in use. It is kept with the sign-in and refuses the live script; with none saved, nothing else is offered. */
+function apiBoxHtml() {
+  if (NB.live) return '';
+  const cur = NB.okApi(Sync.api) ? Sync.api : '';
+  const form = `<form class="connect" id="nbApiForm" novalidate>
+      <label class="field"><span>Script address</span><input id="nbApi" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cur)}"></label>
+      <div class="err" id="nbApiErr" hidden></div>
+      <div><button class="btn primary" type="submit">Save address</button></div>
+    </form>`;
+  return cur
+    ? `<div class="banner"><b>TEST COPY.</b> Uses the script at <span style="word-break:break-all">${esc(cur)}</span></div>
+      <details style="margin:6px 0"><summary class="hint" style="cursor:pointer">Change the script address</summary>${form}</details>`
+    : `<div class="banner warn"><b>TEST COPY.</b> No script address yet, so this copy sends nothing to any sheet. Paste the test script's Web app URL (it ends in /exec).</div>${form}`;
+}
+function saveApi(ev) {
+  ev.preventDefault();
+  const v = $('#nbApi').value.trim(), err = $('#nbApiErr');
+  err.hidden = true;
+  if (v === NB.liveApi) { err.textContent = "That is the live app's script. The test copy never uses it: paste the test script's own Web app URL."; err.hidden = false; return; }
+  if (!NB.okApi(v)) { err.textContent = 'Paste the Web app URL from Apps Script (Deploy). It starts https://script.google.com/macros/s/ and ends /exec.'; err.hidden = false; return; }
+  Sync.api = v; Sync.url = apiUrl(); saveConn();
+  toast('Script address saved'); render();
+  if (signedIn()) flush();
+}
 function renderSignIn(gate) {
   const msg = state.connErr ? `<div class="banner warn">${esc(state.connErr)}</div>` : '';
   let last = ''; try { last = localStorage.getItem(LS_EMAIL) || ''; } catch (e) {}
   if (state.signingIn) { paint(gate, `<h2>Signing you in…</h2><p>One moment.</p>`); return; }
-  paint(gate, `<h2>Sign in</h2>${msg}
+  if (!NB.live && !apiUrl()) { paint(gate, `<h2>Sign in</h2>${msg}${apiBoxHtml()}`); return; }
+  paint(gate, `<h2>Sign in</h2>${msg}${apiBoxHtml()}
     <p>You sign in once on each phone. After that it stays signed in.</p>
     ${GOOGLE_CLIENT_ID ? `<div id="gBtn" style="min-height:44px"></div><div class="err" id="gErr" hidden></div><p class="hint" style="margin:0">or</p>` : ''}
     <form class="connect" id="mailForm" novalidate>
@@ -7973,7 +8011,7 @@ function linkForm() {
     </form>`;
 }
 async function finishSignIn(j, extra) {
-  Object.assign(Sync, extra); Sync.url = API_URL; Sync.err = ''; Sync.last = Date.now();
+  Object.assign(Sync, extra); Sync.url = apiUrl(); Sync.err = ''; Sync.last = Date.now();
   state.got.config = true; state.connErr = ''; state.mode = 'cloud';
   takeReply(j); Sync.outbox.forEach(applyLocal); saveCache();
   toast(Sync.me && Sync.me.email ? 'Signed in as ' + Sync.me.email : 'Connected'); render();
@@ -7993,7 +8031,7 @@ async function onGoogleCredential(resp) {
 }
 async function connect(ev) {
   ev.preventDefault();
-  let raw = $('#cLink').value.trim(), url = API_URL, key = raw;
+  let raw = $('#cLink').value.trim(), url = apiUrl(), key = raw;
   const err = $('#cErr'), go = $('#cGo');
   err.hidden = true;
   const lm = raw.match(/#connect=([A-Za-z0-9_\-+/=]+)/);
@@ -8019,7 +8057,8 @@ function accountHtml() {
       <form class="row-actions addcard" id="addUserForm" novalidate><input id="newUser" type="email" autocomplete="off" placeholder="name@gmail.com" aria-label="Google account email to add"><button class="btn primary" type="submit">Add person</button></form></section>` : ''}`;
 }
 document.addEventListener('submit', ev => {
-  if (ev.target && ev.target.id === 'connForm') connect(ev);
+  if (ev.target && ev.target.id === 'nbApiForm') saveApi(ev);
+  else if (ev.target && ev.target.id === 'connForm') connect(ev);
   else if (ev.target && ev.target.id === 'mailForm') sendMailLink(ev);
   else if (ev.target && ev.target.id === 'addUserForm') {
     ev.preventDefault(); const email = $('#newUser').value.trim().toLowerCase();
@@ -8373,7 +8412,7 @@ function useEntryLink(tok, starting) {
     return;
   }
   if (Sync.session === tok) { if (!starting) { setView('entries'); flush(); } return; }
-  Sync.session = tok; Sync.key = ''; Sync.me = {role: 'Entry', name: '', email: ''}; Sync.url = API_URL;
+  Sync.session = tok; Sync.key = ''; Sync.me = {role: 'Entry', name: '', email: ''}; Sync.url = apiUrl();
   state.mode = 'cloud'; state.config = null; state.cycles = {}; state.balances = {}; state.cardfix = {}; state.got.config = false;
   saveConn(); state.view = 'entries';
   if (!starting) { render(); flush(); }
@@ -8658,7 +8697,7 @@ async function remCheck() {
 // The copy the service worker reads when a push arrives (the app may be closed then).
 async function remSnapshot(all, now) {
   if (!IDB.db) return;
-  const snap = {api: API_URL, list: remActive(all, now).map(r => ({key: r.key, title: r.title, dueMs: r.dueMs, amount: +r.amount || 0})), st: remState().st};
+  const snap = {api: apiUrl(), list: remActive(all, now).map(r => ({key: r.key, title: r.title, dueMs: r.dueMs, amount: +r.amount || 0})), st: remState().st};
   const s = JSON.stringify(snap); if (s === remSnapW) return;
   try { await idbPut('rem', Object.assign({t: Date.now()}, snap)); remSnapW = s; } catch (e) {}
 }
@@ -8883,6 +8922,7 @@ function remInit() {
 /* ---------- start ---------- */
 function start() {
   eyeState();
+  if (!NB.live) Sync.api = (readConn() || {}).api || ''; // Step 0: the test copy's own script address
   // One-tap set-up link: #connect=<base64 of {"url":…,"key":…}>. The part after # never reaches GitHub's server.
   const m = location.hash.match(/^#connect=([A-Za-z0-9_\-+/=]+)$/);
   if (m) {
@@ -8898,7 +8938,7 @@ function start() {
   if (en) history.replaceState(null, '', location.pathname + '#entries');
   state.view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   const c = readConn() || {};
-  Sync.url = API_URL; Sync.key = c.key || ''; Sync.session = c.session || ''; Sync.me = c.me || null;
+  Sync.url = apiUrl(); Sync.key = c.key || ''; Sync.session = c.session || ''; Sync.me = c.me || null;
   if (en) useEntryLink(en[1], true);
   if (signedIn()) { state.mode = 'cloud'; loadCache(); }
   if (lg && !Sync.session) { try { Sync.outbox = JSON.parse(localStorage.getItem(LS_OUT) || '[]') || []; } catch (e) {} useLoginLink(lg[1]); }

@@ -132,15 +132,17 @@ async function remShow(renotify) {
   try { if (navigator.setAppBadge) list.length ? navigator.setAppBadge(list.length) : navigator.clearAppBadge(); } catch (e) {}
 }
 self.addEventListener('push', e => e.waitUntil(remShow(true)));
+// Step 0: a snooze goes only to this copy's own script (a test copy never to the live one, nor to anything unchecked).
+function remApi(snap) { return NB.live ? snap.api : NB.okApi(snap.api) ? snap.api : ''; }
 // A snooze from the notification: kept on the phone at once, sent to the sheet now if possible, else by the app later.
 async function remSnooze(key) {
   const v = {snooze: Date.now() + REM_SNOOZE}, snap = (await kvGet('rem')) || {list: [], st: {}};
   snap.st = snap.st || {}; snap.st[key] = v; await kvPut('rem', snap);
   const q = (await kvGet('remq')) || []; q.push({key, v}); await kvPut('remq', q);
   try {
-    const c = (await kvGet('conn')) || {};
-    if (snap.api && (c.session || c.key)) {
-      const r = await fetch(snap.api, {method: 'POST', redirect: 'follow', body: JSON.stringify({session: c.session || undefined, key: c.session ? undefined : c.key, remOnly: true, ops: [{t: 'remst', key, v}]})});
+    const c = (await kvGet('conn')) || {}, api = remApi(snap);
+    if (api && (c.session || c.key)) {
+      const r = await fetch(api, {method: 'POST', redirect: 'follow', body: JSON.stringify({session: c.session || undefined, key: c.session ? undefined : c.key, remOnly: true, ops: [{t: 'remst', key, v}]})});
       const j = await r.json();
       if (j && j.ok) { const left = ((await kvGet('remq')) || []).filter(x => !(x.key === key && x.v.snooze === v.snooze)); await kvPut('remq', left); }
     }

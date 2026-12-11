@@ -1198,28 +1198,31 @@ function updateMeta(){const n=live().length;$('#metaText').textContent=`${n} ${n
 setInterval(updateMeta,30000);
 function queueSync(ms=0){clearTimeout(syncTimer);if(cfg.locked)return;syncTimer=setTimeout(()=>sync(),ms)}
 /* Sign-in: the budget app's own (the same session or set-up key), read from where the budget app keeps it. Contacts go
-   to the budget's Apps Script, which keeps them in their own spreadsheet. One sign-in, one kill switch. */
-const API_URL='https://script.google.com/macros/s/AKfycbzMb_87-nOMCRF10ieNSvUPlBLcIbu6PhpqQHw8riETufRlKF2ZEdBFttyMZc8Rwngg/exec';
+   to the budget's Apps Script, which keeps them in their own spreadsheet. One sign-in, one kill switch.
+   Step 0: the live app uses the live script; a test copy only the script address saved with its sign-in (never the
+   live one), and without one it counts as signed out and sends nothing. */
 const LS_CONN=NB.bt+'conn.v1';
 function budgetConnIDB(){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(v)}};setTimeout(()=>fin(undefined),1500);
   try{const r=indexedDB.open(NB.appDb,1);
     r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')}; // same as the budget app, so nothing changes for it
     r.onsuccess=()=>{const d=r.result;try{const g=d.transaction('kv').objectStore('kv').get('conn');g.onsuccess=()=>{fin(g.result||null);d.close()};g.onerror=()=>{fin(undefined);d.close()}}catch{fin(undefined);d.close()}};
     r.onerror=()=>fin(undefined);r.onblocked=()=>fin(undefined)}catch{fin(undefined)}})}
-// {session,key} when signed in · null when definitely signed out · undefined when it could not be read
+// {session,key,url} when signed in · null when definitely signed out · undefined when it could not be read
 async function budgetAuth(){
   let ls;try{const t=localStorage.getItem(LS_CONN);ls=t?JSON.parse(t):null}catch{ls=undefined}
   const idbc=await budgetConnIDB();
   const cands=[ls,idbc].filter(c=>c&&typeof c==='object');
   if(!cands.length)return ls===undefined&&idbc===undefined?undefined:null;
   const c=cands.sort((a,b)=>(b.t||0)-(a.t||0))[0];
-  return c.session||c.key?{session:c.session||'',key:c.key||''}:null;
+  const url=NB.live?NB.liveApi:NB.okApi(c.api)?c.api:'';
+  return (c.session||c.key)&&url?{session:c.session||'',key:c.key||'',url}:null;
 }
 const AUTH_ERR={app_killed:1,signed_out:1,not_allowed:1,bad_key:1};
-async function post(payload,timeout=30000){
+async function post(payload,url,timeout=30000){
+  if(!url)throw Error('No script address on this phone.');
   const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),timeout);
   try{
-    const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),redirect:'follow',signal:ctl.signal,cache:'no-store'});
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),redirect:'follow',signal:ctl.signal,cache:'no-store'});
     const text=await r.text();let j;
     try{j=JSON.parse(text)}catch{throw Error('The budget sheet sent back a web page instead of data. Try again in a minute.')}
     if(!j.ok){const er=Error(j.error==='busy'?'The sheet is busy. Will retry.':(j.error||'The budget sheet reported an error.'));er.code=j.error;throw er}
@@ -1240,7 +1243,7 @@ async function sync({full=false}={}){
     const auth=await budgetAuth();
     if(auth===null){syncing=false;await lockdown('signin');return}
     if(!auth){const er=Error('Could not read the budget sign-in on this phone.');throw er}
-    const j=await post({session:auth.session,key:auth.key,contacts:{cursor:full?0:cfg.cursor,changes:dirty.map(wire),tagLib}});
+    const j=await post({session:auth.session,key:auth.key,contacts:{cursor:full?0:cfg.cursor,changes:dirty.map(wire),tagLib}},auth.url);
     const changed=[],events=[];
     for(const[id,u]of sent){const c=all.get(id);if(c&&c.updatedAt===u&&c.dirty){c.dirty=false;changed.push(c)}}
     const seen=new Set();
