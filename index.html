@@ -7334,6 +7334,7 @@ function setView(v) {
   if (prev === 'contacts' && state.view !== 'contacts') ctPost({type: 'hidden'});
   if (state.config && (state.view === 'trend' || state.view === 'wealth') && !holdIfTyping('#v-' + state.view)) { const X = ctx(); state.view === 'trend' ? renderTrend(X) : renderWealth(X); }
   if (state.config && state.view === 'vault' && !holdIfTyping('#v-vault')) renderVault();
+  if (state.config && state.view === 'vault' && prev !== 'vault') vRefresh(); // P3.8
   fitNums($('#v-' + state.view));
 }
 function render() {
@@ -7973,9 +7974,11 @@ function vMigrate(r) {
   }
   return r;
 }
-async function vCall(ops) {
-  const j = await call(ops, {vault: true});
+async function vCall(ops, fresh) {
+  const j = await call(ops, fresh ? {vault: true, lite: true} : {vault: true});
   if (!Array.isArray(j.vault)) throw {code: 'old_script'};
+  if (fresh && !fresh()) return j; // a refresh overtaken by a save (P3.8): the save's reply already brought a newer copy
+  V.fetched = Date.now();
   V.enc = {}; V.meta = null;
   j.vault.forEach(r => { if (r.id === '_meta') { try { V.meta = JSON.parse(atob(r.data.slice(5))); } catch (e) {} } else V.enc[r.id] = r.data; });
   (V.pending || []).forEach(vApplyLocal); // changes still on their way to the sheet
@@ -8042,7 +8045,7 @@ async function vFlush() {
   try {
     await call(sent, {vault: true}).then(j => {
       if (!Array.isArray(j.vault)) throw {code: 'old_script'};
-      V.pending.splice(0, sent.length);
+      V.pending.splice(0, sent.length); V.fetched = Date.now(); V.saves = (V.saves || 0) + 1;
       V.enc = {}; j.vault.forEach(r => { if (r.id === '_meta') { try { V.meta = JSON.parse(atob(r.data.slice(5))); } catch (e) {} } else V.enc[r.id] = r.data; });
       V.pending.forEach(vApplyLocal); vSaveCache();
     });
@@ -8050,6 +8053,22 @@ async function vFlush() {
   } catch (e) { clearTimeout(vRetry); vRetry = setTimeout(vFlush, 15000); }
   vFlushing = false; vStatus();
   if (V.pending.length && !vRetry) setTimeout(vFlush, 300);
+}
+/* P3.8: the Vault fetches the sheet's copy again, in the background, when it comes on screen (opened, or the app
+   brought back with it open) and the last fetch is over 2 minutes old, so a change made on another phone shows up.
+   Before, it was fetched once per app start. A refresh is skipped while changes are being saved, and its answer is
+   dropped if a save reached the sheet meanwhile (that save's own answer is newer). */
+const V_FRESH = 2 * 60000;
+function vRefresh() {
+  if (!V.loaded || V.loading || V.refreshing || vFlushing || !signedIn() || !(Sync.me && Sync.me.role === 'Owner')) return false;
+  if (Date.now() - (V.fetched || 0) < V_FRESH) return false;
+  if (V.pending.length) { vFlush(); return true; } // a save answers with the sheet's copy too
+  const epoch = V.epoch, saves = V.saves || 0;
+  V.refreshing = true;
+  vCall([], () => epoch === V.epoch && saves === (V.saves || 0) && !vFlushing)
+    .then(async () => { if (epoch === V.epoch && V.key && isOpenMode()) { await vDecryptAll(); renderVaultLists(); } })
+    .catch(() => {}).finally(() => { V.refreshing = false; });
+  return true;
 }
 function vStatus() { const el = $('#vSync'); if (el) el.textContent = V.pending.length ? `Saving ${V.pending.length} change${V.pending.length === 1 ? '' : 's'} to the sheet…` : ''; }
 window.addEventListener('online', () => { clearTimeout(vRetry); vRetry = null; vFlush(); });
@@ -8575,6 +8594,7 @@ document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'v
 function vIdleCheck() { if (V.key && !isOpenMode() && Date.now() - V.last > VAULT_IDLE_MS) lockVault(`Vault locked after ${VAULT_IDLE_MIN} minutes idle`); }
 setInterval(vIdleCheck, 5000);
 document.addEventListener('visibilitychange', vIdleCheck);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.view === 'vault' && state.config) vRefresh(); }); // P3.8
 window.addEventListener('pagehide', () => { if (V.key && !isOpenMode()) lockVault(); });
 
 /* ---------- sign-in ---------- */
