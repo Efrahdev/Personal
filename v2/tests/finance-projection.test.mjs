@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createPreviewModel} from '../dist-browser/browser/preview-data.js';
-import {cachedProjection,project,periodFor,asOfFor,periods,visibleJournal} from '../dist-browser/browser/finance-projection.js';
+import {cachedProjection,project,periodFor,asOfFor,periods,visibleJournal,sortEntries,filteredEntryTotals} from '../dist-browser/browser/finance-projection.js';
 import {overview,cardBills,discretionary,trend,wealth} from '../dist-browser/browser/finance-views.js';
 import {calculateAmount} from '../dist-browser/browser/entry-calculator.js';
 const now='2026-12-09',cycle='2026-12';
@@ -24,3 +24,17 @@ test('rendered user-controlled account names and notes remain inert literal text
 test('disc and trend use recorded budgets and the cut, and distinguish unknown from zero',()=>{const m=createPreviewModel(now),p=project(m,now);const html=discretionary(m,now,cycle,false);
  assert.match(html,/₹14,300/);assert.match(trend(m,now,cycle,12),/No budget snapshot/);assert.match(wealth(m,p),/Conventional net worth/);assert.match(cardBills(m,p),/Everyday credit card/);});
 test('amount calculator uses decimal arithmetic, precedence and one final rounding to exact paise',()=>{for(const [v,ans] of [['0.1+0.2','0.30'],['100−2×3','94.00'],['2.00÷3×3','2.00'],['1÷8','0.13'],['100 - 2 * 10 + 1','81.00']])assert.equal(calculateAmount(v),ans);for(const invalid of ['1/0','1-1','3.999','1e2','💸','1+','1**2','0.001','999999999999999999'])assert.throws(()=>calculateAmount(invalid));});
+
+test('original insertion, not the latest edit, drives added order; ties on effective date use insertion order',()=>{
+ const mk=(id,seq,date,rev=1)=>({transactionId:id,commitSeq:seq,revision:rev,status:'active',event:{date,id}});
+ const journal=[mk('first',1,'2026-12-02'),mk('second',2,'2026-12-01'),mk('first',3,'2026-12-02',2),mk('third',4,'2026-12-02'),mk('future',5,'2026-12-04')],m={journal,cut:{journalSeq:4}};
+ assert.deepEqual(sortEntries(m,[...visibleJournal(m)],'added').map(r=>r.transactionId),['third','second','first']);
+ assert.deepEqual(sortEntries(m,[...visibleJournal(m)],'date').map(r=>r.transactionId),['third','first','second']);
+});
+test('filtered totals cover all matching entries even past 100 and never treat transfers or reconciliation as spending',()=>{
+ const r=(kind,amount)=>({event:{kind,amount}});
+ const rows=[...Array.from({length:101},()=>r('expense',100)),r('refund',25),r('income',300),r('transfer',400),r('card-payment',500),r('reconciliation',999)];
+ assert.deepEqual(filteredEntryTotals(rows),{spent:10075,income:300,transfers:900});
+ assert.deepEqual(filteredEntryTotals([r('refund',42)]),{spent:-42,income:0,transfers:0});
+ assert.deepEqual(filteredEntryTotals([r('income',Number.MAX_SAFE_INTEGER),r('income',1)]),{spent:0,income:null,transfers:0});
+});

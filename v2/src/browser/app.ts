@@ -1,7 +1,7 @@
 import {calculateAmount} from './entry-calculator.js';
 import {header as v1Header,symbols} from './finance-shell.js';
 import * as F from './finance-views.js';
-import {asOfFor,cachedProjection,periodFor,periods,visibleJournal} from './finance-projection.js';
+import {asOfFor,cachedProjection,periodFor,periods,visibleJournal,sortEntries,filteredEntryTotals} from './finance-projection.js';
 import {financeSetupCommand,financeSetupError,renderFinanceSetupDialog,type FinanceSetupRequest} from './finance-setup.js';
 import { BudgetApi, ApiError } from './api.js';
 import { FinancialReplica, type ReplicaModel } from './financial-replica.js';
@@ -23,6 +23,8 @@ const views=['overview','transactions','cards','wealth','setup','trend','disc'];
 const fromHash=()=>location.hash.slice(1)==='entries'?'transactions':location.hash.slice(1);
 let editingVersion=0;
 let cycle='', trendLength=6, discAll=false, limit=100,setupRequest:FinanceSetupRequest|null=null,submitting=false;
+const entryFilterDefaults={search:'',kind:'',category:'',account:'',sort:'added'};
+let entryFilters={...entryFilterDefaults}; // In-memory only. Cleared on lock or change of connection.
 const KEYP='personal.finance.presentation.';
 const pref=(k:string)=>{try{return localStorage.getItem(KEYP+k)||'';}catch{return '';}};
 const setPref=(k:string,v:string)=>{try{localStorage.setItem(KEYP+k,v);}catch{}};
@@ -165,7 +167,7 @@ function renderEntryDialog(){
 }
 function renderTransactions(){
  const ac=[...model!.accounts.values()],opts=(xs:Account[])=>xs.map(a=>'<option value="'+html(a.id)+'">'+html(a.name)+'</option>').join('');
- return '<section class="card"><div class="filters"><label>Type<select id="transaction-kind"><option value="">All types</option>'+['expense','refund','income','transfer','card-payment','reconciliation'].map(k=>'<option value="'+k+'">'+k+'</option>').join('')+'</select></label><label>Category<select id="transaction-category"><option value="">All categories</option>'+opts(ac.filter(a=>a.kind==='expense'||a.kind==='income'))+'</select></label><label>Paid with<select id="transaction-account"><option value="">All accounts</option>'+opts(ac.filter(a=>a.kind==='asset'||a.kind==='liability'))+'</select></label><label>Search<input id="transaction-search" type="search" placeholder="Description, name or note"></label><label>Sort by<select id="transaction-sort"><option value="added">Added most recently</option><option value="date">Effective date</option></select></label></div><div id="transaction-count" aria-live="polite"></div><div id="transaction-list"></div><button class="btn" data-act="more-rows" id="more-rows">Show more entries</button></section>';
+ return '<section class="card"><div class="filters"><label>Type<select id="transaction-kind"><option value="">All types</option>'+['expense','refund','income','transfer','card-payment','reconciliation'].map(k=>'<option value="'+k+'">'+k+'</option>').join('')+'</select></label><label>Category<select id="transaction-category"><option value="">All categories</option>'+opts(ac.filter(a=>a.kind==='expense'||a.kind==='income'))+'</select></label><label>Paid with<select id="transaction-account"><option value="">All accounts</option>'+opts(ac.filter(a=>a.kind==='asset'||a.kind==='liability'))+'</select></label><label>Search<input id="transaction-search" type="search" placeholder="Description, name or note"></label><label>Sort by<select id="transaction-sort"><option value="added">Added most recently</option><option value="date">Effective date</option></select></label></div><div id="transaction-count" aria-live="polite"></div><div id="transaction-list"></div><p aria-label="Totals for all matching entries">Net spent: <strong id="filtered-spent"></strong> · Income: <strong id="filtered-income"></strong> · Transfers: <strong id="filtered-transfers"></strong></p><button class="btn" data-act="more-rows" id="more-rows">Show more entries</button></section>';
 }
 const searchIndex=new WeakMap<JournalRevision,string>();
 function searchText(r:Extract<JournalRevision,{status:'active'}>){let s=searchIndex.get(r);if(s!==undefined)return s;const e=r.event;s=[eventTitle(e,model!.accounts),eventDetails(e,model!.accounts),eventKind(e),e.note??'',e.date,fmtDate(e.date),e.member??'',e.tag??''].join(' ').toLowerCase();searchIndex.set(r,s);return s;}
@@ -174,8 +176,12 @@ function applyTransactionFilters(){
  const val=(k:string)=>(document.getElementById(k) as HTMLInputElement|null)?.value||'';
  const q=val('transaction-search').trim().toLowerCase(),kind=val('transaction-kind'),cat=val('transaction-category'),ac=val('transaction-account'),p=periodFor(cycle);
  const rows=visibleJournal(model).filter(r=>{const e=r.event;return e.date>=p.start&&e.date<=p.end&&(!kind||kind===e.kind)&&(!cat||'categoryAccount' in e&&e.categoryAccount===cat)&&(!ac||r.lines.some(l=>l.accountId===ac))&&(!q||searchText(r).includes(q));});
- if(val('transaction-sort')==='added')rows.sort((a,b)=>b.commitSeq-a.commitSeq);
- list.innerHTML=rows.length?renderActivity(rows,limit):'<p class="empty">No matching entries in this cycle.</p>';
+ entryFilters={search:val('transaction-search'),kind,category:cat,account:ac,sort:val('transaction-sort')==='date'?'date':'added'};
+ sortEntries(model,rows,entryFilters.sort==='date'?'date':'added');
+ const totals=filteredEntryTotals(rows); // Full filtered set, not the visible page.
+ for(const k of ['spent','income','transfers'] as const){const node=document.getElementById('filtered-'+k);if(node)node.textContent=fmt(totals[k]);}
+
+ list.innerHTML=rows.length?renderActivity(rows,limit):(q||kind||cat||ac?'<p class="empty">No matching entries. Clear the filters to see other entries in this cycle.</p>':'<p class="empty">No entries in this cycle.</p>');
  document.querySelector('#transaction-count')!.textContent=Math.min(rows.length,limit)+' of '+rows.length+' entries shown';document.querySelector<HTMLElement>('#more-rows')!.hidden=rows.length<=limit;
 }
 function renderSetupPanel(){
@@ -197,7 +203,10 @@ function renderWorkspace(){
  const per=periodFor(cycle),dt=F.progress(cycle,now);by('cycLabel').textContent=new Intl.DateTimeFormat('en-GB',{month:'short',timeZone:'UTC'}).format(new Date(cycle+'-15T00:00:00Z'))+'-'+cycle.slice(2,4)+(cycle===cur?' (now)':'');by('cycRange').textContent=fmtDate(per.start)+' – '+fmtDate(per.end);by('cycDay').textContent=dt.label;by('cycFill').style.width=dt.f*100+'%';by('statusText').textContent=status;by('status').setAttribute('aria-label',status);
  (by('cycPrev') as HTMLButtonElement).disabled=keys.indexOf(cycle)>=keys.length-1;(by('cycNext') as HTMLButtonElement).disabled=keys.indexOf(cycle)<=0;
  root!.querySelectorAll<HTMLDetailsElement>('[data-fold]').forEach(d=>{d.open=pref('fold.'+d.dataset.fold)==='1';});
- if(view==='transactions')applyTransactionFilters();
+ if(view==='transactions'){
+  for(const [key,value] of Object.entries(entryFilters)){const el=by('transaction-'+key) as HTMLInputElement|HTMLSelectElement;el.value=value;}
+  applyTransactionFilters();
+ }
 }
 function render(){
  const sheet=document.querySelector<HTMLLinkElement>('#finance-theme');if(sheet)sheet.media=model?'all':'not all';
@@ -231,6 +240,7 @@ async function connectStaging(password:string){
  finally{connecting=false;render();if(openVaultOnConnect&&api&&replica&&model){openVaultOnConnect=false;openVault();}}
 }
 function lockWorkspace(){
+ entryFilters={...entryFilterDefaults};
  disposeVault();
  if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
  api=null;replica?.close();replica=null;model=null;environment='';notice='';editingId=null;lastReport=null;

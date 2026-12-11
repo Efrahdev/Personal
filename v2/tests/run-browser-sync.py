@@ -114,6 +114,15 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
                     assert all(r.get_attribute('data-kind') == 'expense' for r in rows.all())
                     assert ui_page.locator('#transaction-account').count() == 1
                     assert ui_page.locator('#transaction-category').count() == 1
+                    ui_page.locator('#transaction-sort').select_option('date')
+                    assert ui_page.locator('#filtered-income').inner_text() in ('₹0.00','₹0')
+                    assert ui_page.locator('#filtered-transfers').inner_text() in ('₹0.00','₹0')
+                    go('wealth')
+                    go('transactions')
+                    assert ui_page.locator('#transaction-kind').input_value() == 'expense'
+                    assert ui_page.locator('#transaction-sort').input_value() == 'date'
+                    ui_page.locator('#transaction-kind').select_option('')
+                    ui_page.locator('#transaction-sort').select_option('added')
 
                 check_ui('entries search and finance filters work on the selected cycle', transaction_check)
 

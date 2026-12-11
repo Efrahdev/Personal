@@ -21,6 +21,20 @@ export function visibleJournal(model:ReplicaModel){
  const latest=new Map<string,JournalRevision>();for(const row of model.journal){const old=latest.get(row.transactionId);if(row.commitSeq<=model.cut.journalSeq&&(!old||row.revision>old.revision))latest.set(row.transactionId,row);}
  cached=[...latest.values()].filter((r):r is Active=>r.status==='active').sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.commitSeq-a.commitSeq);activeByModel.set(model,cached);return cached;
 }
+// Preserve original insertion order across edits; never read revisions past the model cut.
+const addedMemo=new WeakMap<ReplicaModel,Map<string,number>>();
+export function sortEntries(model:ReplicaModel,rows:Active[],order:'date'|'added'){
+ let first=addedMemo.get(model);
+ if(!first){first=new Map();for(const r of model.journal){if(r.commitSeq>model.cut.journalSeq)continue;const seq=first.get(r.transactionId);if(seq===undefined||seq>r.commitSeq)first.set(r.transactionId,r.commitSeq);}addedMemo.set(model,first);}
+ const seq=first;
+ return rows.sort((a,b)=>(order==='date'?b.event.date.localeCompare(a.event.date):0)||(seq.get(b.transactionId)??b.commitSeq)-(seq.get(a.transactionId)??a.commitSeq)||a.transactionId.localeCompare(b.transactionId));
+}
+export function filteredEntryTotals(rows:readonly Active[]){
+ let spent=0n,income=0n,transfers=0n;
+ for(const {event:e} of rows){switch(e.kind){case 'expense':spent+=BigInt(e.amount);break;case 'refund':spent-=BigInt(e.amount);break;case 'income':income+=BigInt(e.amount);break;case 'transfer':case 'card-payment':transfers+=BigInt(e.amount);break;}}
+ const safe=(n:bigint)=>{const v=Number(n);return Number.isSafeInteger(v)?v:null;};
+ return {spent:safe(spent),income:safe(income),transfers:safe(transfers)};
+}
 export function project(model:ReplicaModel,asOf:CalendarDate,withCards=true){
  const config=reportingConfig(model.configuration,asOf,model.cut.configSeq),cards=[...model.accounts.values()].filter(a=>a.kind==='liability'&&a.purpose==='card'&&!a.archived);
  const cardReports=(withCards?cards:[]).map(account=>{
