@@ -2923,6 +2923,7 @@ async function flush() {
     if (sent.some(o => o && o.t === 'replace')) restoreDone(j.restore);
     Sync.outbox.forEach(applyLocal); // changes made while this request was in flight
     Sync.last = Date.now(); Sync.err = ''; state.got.config = true; state.stale = false; state.connErr = ''; state.killed = false;
+    if (j.data) { try { runMigrations(); } catch (x) { console.error('settings update', x); } } // only on a fresh copy from the sheet
     saveCache();
   } catch (e) {
     Sync.err = (e && e.code) || (navigator.onLine === false ? 'offline' : 'network');
@@ -5797,6 +5798,8 @@ function renderSetup(X) {
         <div class="sr-f sr-wide"><span class="sr-l">Name</span><input class="c-name" id="c-name-${esc(c.id)}" type="text" value="${esc(c.name)}" data-k="name" aria-label="Category name"></div>
         <div class="sr-f"><span class="sr-l">Button label</span><input class="c-short" id="c-short-${esc(c.id)}" type="text" value="${esc(c.short || '')}" data-k="short" aria-label="Button label" placeholder="${esc(c.name)}" maxlength="16"></div>
         <label class="sr-f"><span class="sr-l">Type</span><select class="c-type" id="c-type-${esc(c.id)}" data-k="type" aria-label="Type">${opt(TYPES, c.type)}</select></label>
+        ${c.type === 'Transfer' ? (c.role === 'cardadj' ? `<div class="sr-f"><span class="sr-l">What it does</span><span class="sr-note">Changes only a card's bill</span></div>`
+          : `<label class="sr-f"><span class="sr-l">What it does</span><select class="c-role" id="c-role-${esc(c.id)}" data-k="role" aria-label="What this transfer does">${ROLE_OPTS.map(([v, l]) => `<option value="${v}"${(c.role || '') === v || (!v && !ROLE_OPTS.some(o => o[0] === c.role)) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`) : ''}
         <div class="sr-act">${used[c.id] ? `<span class="sr-note">Used by ${used[c.id]} ${used[c.id] === 1 ? 'entry' : 'entries'}, so it can't be removed</span>` : `<button class="sr-del" type="button" data-act="del-cat" data-i="${i}" aria-label="Remove category ${esc(c.name)}"><svg class="ic"><use href="#i-trash"/></svg><span>Remove category</span></button>`}</div>
       </div></details>`).join('');
   const accIco = a => ({Bank: 'i-bank', Cash: 'c-cash', FD: 'c-save', Bond: 'c-save', Retirement: 'c-shield', Equity: 'i-trend', ETF: 'i-trend', Gold: 'c-spark', Property: 'c-home', Loan: 'c-card', Owed: 'c-user'})[a.cls] || 'c-wallet';
@@ -6016,7 +6019,9 @@ function stpMark(ev) {
   const c = document.querySelector(`.stp-chip[data-k="${s.dataset.stp}"]`); if (c) c.classList.add('edited');
 }
 ['input', 'change', 'click'].forEach(t => document.addEventListener(t, stpMark, true));
-const srCatSub = c => c.type + (c.short && c.short !== c.name ? ' · button “' + c.short + '”' : '');
+// What a Transfer category does (its role, P2.1). Only these roles change money; cardadj is made by the card sheet.
+const ROLE_OPTS = [['', 'Other transfer'], ['cardpay', 'Card bill payment'], ['atm', 'ATM cash (bank to cash in hand)'], ['invest', 'Investment']];
+const srCatSub = c => c.type + (c.type === 'Transfer' && c.role && c.role !== 'cardadj' ? ' · ' + ((ROLE_OPTS.find(o => o[0] === c.role) || [])[1] || c.role).replace(/ \(.*\)$/, '').toLowerCase() : '') + (c.short && c.short !== c.name ? ' · button “' + c.short + '”' : '');
 const srAccSub = a => [a.owner, a.cls, a.liquid ? 'liquid' : '', a.counted === false ? 'not counted' : ''].filter(Boolean).join(' · ');
 // Live check under the starting figures: what the card will owe, and which entries are left out or added on top.
 function cardOpenPreview(k) {
@@ -6386,7 +6391,35 @@ function ensureInvestCat() {
   if (state.config.categories.some(c => c.role === 'invest' || c.id === 'invest')) return;
   const cfg = clone(state.config); cfg.categories.push({id: 'invest', name: 'Investment', type: 'Transfer', role: 'invest', group: '', budget: 0}); API.saveConfig(cfg);
 }
-function isCardPay(catId, cm) { const c = cm[catId]; return !!c && c.type === 'Transfer' && c.role !== 'cardadj' && (c.role === 'cardpay' || c.id === 'cardpay' || /card/i.test(c.name)); }
+/* One-time settings updates, made once on the Owner's phone after a fresh copy has come from the sheet, each logged in
+   config.migrations so it never runs twice. Each one copies today's behaviour exactly. Returns the changed copy, or null.
+   - roles (P2.1): every Transfer category without a role that today's name rule treats as a card payment gets
+     role cardpay; one that it treats as ATM cash gets role atm. After this only roles and ids decide (namesDecide). */
+function migrateConfig(cfg) {
+  if (!cfg || !Array.isArray(cfg.categories)) return null;
+  const done = cfg.migrations || {}; let out = null;
+  const w = () => out || (out = clone(cfg));
+  if (!done.roles) {
+    const c2 = w();
+    c2.categories.forEach(c => {
+      if (!c || c.type !== 'Transfer' || c.role) return;
+      if (c.id === 'cardpay' || /card/i.test(c.name || '')) c.role = 'cardpay';
+      else if (c.id === 'atm' || /\batm\b|cash withdraw/i.test(c.name || '')) c.role = 'atm';
+    });
+    c2.migrations = Object.assign({}, c2.migrations, {roles: Date.now()});
+  }
+  return out;
+}
+function runMigrations() {
+  if (!state.config || state.dirty || !(Sync.me && Sync.me.role === 'Owner')) return;
+  if (Sync.outbox.some(o => o && (o.t === 'config' || o.t === 'replace'))) return; // a settings change is still on its way: wait for it
+  const cfg = migrateConfig(state.config); if (cfg) API.saveConfig(cfg);
+}
+/* What a Transfer category does comes from its role (P2.1): cardpay (a card bill payment), atm (cash from a bank into cash
+   in hand), invest, cardadj. Until the one-time roles update has run (config.migrations.roles, made on the Owner's phone
+   by migrateConfig), the old name rules still decide, so no figure moves before or after it. After it, a name never does. */
+function namesDecide() { const c = state.config; return !(c && c.migrations && c.migrations.roles); }
+function isCardPay(catId, cm) { const c = cm[catId]; return !!c && c.type === 'Transfer' && c.role !== 'cardadj' && (c.role === 'cardpay' || c.id === 'cardpay' || (namesDecide() && /card/i.test(c.name))); }
 function cardBillDate(t, X) {
   const c = cardList().find(x => x.id === t.card); if (!c || isCardPay(t.cat, X.cm)) return '';
   return stmtFor(t.date, dayOf(c.stmtDay, 1));
@@ -6765,7 +6798,7 @@ function payBanks() {
   const list = (state.config.payBanks || []).map(id => am[id]).filter(Boolean);
   return list.length ? list : state.config.accounts.filter(a => a.cls === 'Bank' && !a.pay);
 }
-const isAtm = (cat, cm) => { const c = cm[cat]; return !!c && c.type === 'Transfer' && (c.id === 'atm' || /\batm\b|cash withdraw/i.test(c.name)); };
+const isAtm = (cat, cm) => { const c = cm[cat]; return !!c && c.type === 'Transfer' && (c.role === 'atm' || c.id === 'atm' || (namesDecide() && /\batm\b|cash withdraw/i.test(c.name))); };
 // Cash in hand: starting cash (Setup) plus cash received, minus cash spent, plus ATM withdrawals, from the start date on.
 // Cash in hand: the Cash balance you record in Wealth (accounts of kind Cash). One figure, used on Overview,
 // in liquid money and in net worth. Cash entries since the last record are shown in its breakdown, not added.
@@ -7314,7 +7347,7 @@ document.addEventListener('click', async ev => {
   else if (act === 'discard-setup') { state.dirty = false; state.setupErr = ''; state.draft = null; render(); }
   else if (act === 'save-setup') {
     const d = state.draft, names = new Set(); let problem = '';
-    d.categories.forEach(c => { c.name = String(c.name || '').trim(); c.short = String(c.short || '').trim().slice(0, 16); if (!c.short) delete c.short; if (!c.name) problem = 'Every category needs a name.'; else if (names.has(c.name.toLowerCase())) problem = 'Two categories are called "' + c.name + '".'; names.add(c.name.toLowerCase()); if (c.type !== 'Expense') { c.group = ''; c.budget = 0; delete c.unplanned; } else { c.budget = c.unplanned ? 0 : Math.max(0, Math.round(parseSigned(c.budget) || 0)); if (!GROUPS.includes(c.group)) c.group = 'Variable'; } });
+    d.categories.forEach(c => { c.name = String(c.name || '').trim(); c.short = String(c.short || '').trim().slice(0, 16); if (!c.short) delete c.short; if (!c.name) problem = 'Every category needs a name.'; else if (names.has(c.name.toLowerCase())) problem = 'Two categories are called "' + c.name + '".'; names.add(c.name.toLowerCase()); if (!c.role || c.type !== 'Transfer' && c.role !== 'cardadj') delete c.role; if (c.type !== 'Expense') { c.group = ''; c.budget = 0; delete c.unplanned; } else { c.budget = c.unplanned ? 0 : Math.max(0, Math.round(parseSigned(c.budget) || 0)); if (!GROUPS.includes(c.group)) c.group = 'Variable'; } });
     d.accounts.forEach(a => { a.name = String(a.name || '').trim(); if (!a.name) problem = 'Every account needs a name.'; });
     const cnames = new Set();
     (d.cards = d.cards || []).forEach(c => {
@@ -7369,7 +7402,7 @@ $('#main').addEventListener('input', ev => {
   const k = ev.target.dataset.k; if (!k) return;
   const list = row.classList.contains('cat-row') ? state.draft.categories : state.draft.accounts; const item = list[+row.dataset.i]; if (!item) return;
   item[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
-  if (k === 'type' || k === 'group') { state.dirty = true; renderSetup(ctx()); return; }
+  if (k === 'type' || k === 'group' || k === 'role') { state.dirty = true; renderSetup(ctx()); return; }
   markDirty();
 });
 $('#main').addEventListener('change', ev => {

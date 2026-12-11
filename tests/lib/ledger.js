@@ -4,7 +4,7 @@
 const X = require('./extract');
 
 const BASE = ['pad', 'ymd', 'parseYmd', 'lastDay', 'clampDay', 'dayOf', 'addDays', 'r2', 'stmtFor', 'stepStmt', 'dueFor', 'dueOf',
-  'cardList', 'isCardPay', 'cardLedger', 'cardOwedAsOf'];
+  'cardList', 'namesDecide', 'isCardPay', 'cardLedger', 'cardOwedAsOf'];
 
 // cm: categories by id. Card payments and card adjustments as the app makes them.
 const CM = {
