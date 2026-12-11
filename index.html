@@ -5314,7 +5314,9 @@ const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 const ymdLabel = d => fmtDate(d);
 // An entry as a line: tap it to edit the entry.
 function entLine(t, X, v) {
-  const c = X.cm[t.cat], how = t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash' : (X.am[t.acct] || {}).name || '' + (t.inv && X.am[t.inv] ? ' → ' + X.am[t.inv].name : '');
+  // A bank-to-investment entry reads "HDFC Arhaan → PPF" (P2.12: the arrow was lost to operator order).
+  const c = X.cm[t.cat], how = t.card ? cardName(t.card) : t.acct === 'cash' ? 'Cash'
+    : [(X.am[t.acct] || {}).name || '', t.inv && X.am[t.inv] ? '→ ' + X.am[t.inv].name : ''].filter(Boolean).join(' ');
   return {label: t.note || (c ? c.name : 'Unlisted'), sub: [fmtDM(t.date), t.note && c ? c.name : '', how, t.refund ? 'refund' : ''].filter(Boolean).join(' · '), v, t};
 }
 const byDateDesc = (a, b) => a.date === b.date ? (b.at || 0) - (a.at || 0) : (a.date < b.date ? 1 : -1);
