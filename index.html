@@ -3191,14 +3191,41 @@ function agoText(t) {
 /* ---------- overview ---------- */
 // Unplanned categories (e.g. Discretionary) have no budget up front: each cycle, their budget is what was spent.
 // Unplanned categories (Discretionary) have no budget: their spending counts in Spent but adds nothing to the budget.
-const budgetOf = (c, spent) => c.unplanned ? 0 : (+c.budget || 0);
+// P2.9: each month keeps the budgets it had. config.budgetHist is a short list of versions {from: month key, b: {catId:
+// budget}}, oldest first; a month uses the newest version from on or before it, and a month before them all the first
+// one (the version frozen by the one-time update has from '' and covers every earlier month). A Setup save that
+// changes a budget adds a version from the current month. Without a list (before the update) today's budgets count.
+function budgetVer(hist, key) {
+  if (!Array.isArray(hist) || !hist.length) return null;
+  const list = hist.filter(v => v && v.b && typeof v.b === 'object').slice().sort((a, b) => String(a.from || '') < String(b.from || '') ? -1 : String(a.from || '') > String(b.from || '') ? 1 : 0);
+  let pick = list[0] || null; list.forEach(v => { if (String(v.from || '') <= key) pick = v; });
+  return pick;
+}
+function budgetFor(c, key) {
+  const now = +c.budget || 0, v = key && state.config ? budgetVer(state.config.budgetHist, key) : null;
+  if (!v) return now;
+  if (typeof v.b[c.id] === 'number') return v.b[c.id];
+  return key >= cycleKeyOf(todayStr()) ? now : 0; // a category added after that version: no budget in earlier months
+}
+const budgetOf = (c, spent, key) => c.unplanned ? 0 : budgetFor(c, key);
+// Every Expense category's budget, as a version stores it.
+function budgetSnap(cats) { const b = {}; (cats || []).forEach(c => { if (c && c.type === 'Expense') b[c.id] = c.unplanned ? 0 : Math.max(0, Math.round(+c.budget || 0)); }); return b; }
+const sameBudgets = (a, b) => Object.keys(Object.assign({}, a, b)).every(k => (+a[k] || 0) === (+b[k] || 0));
+// The list after a Setup save, or null when no budget changed. Versions from this month on are replaced by the new one.
+// With no list yet, the budgets before the save are kept first (from ''), so earlier months keep them.
+function budgetHistNext(hist, oldCats, newCats, key) {
+  const list = Array.isArray(hist) && hist.length ? hist.map(v => ({from: String(v.from || ''), b: Object.assign({}, v.b)})) : [{from: '', b: budgetSnap(oldCats)}];
+  const snap = budgetSnap(newCats), cur = budgetVer(list, key);
+  if (cur && sameBudgets(cur.b, snap)) return null;
+  return list.filter(v => v.from < key).concat([{from: key, b: snap}]);
+}
 // Budget status, the same everywhere (tiles, totals, Trend):
 //   good = on track · warn = running ahead of the month (on course to go over) · bad = over budget · pur = spent outside the plan.
 // Fixed and once-in-a-while bills (rent, fees, premiums) are paid in one go, so they never count as "running fast".
 const STATUS_WORD = {good: 'On track', warn: 'Running fast', bad: 'Over budget', pur: 'Outside the plan'};
 const isLumpy = c => !!c && (c.group === 'Fixed' || c.group === 'Sinking');
 function catStatus(c, spent, key) {
-  const b = c ? budgetOf(c, spent) : 0;
+  const b = c ? budgetOf(c, spent, key) : 0;
   if (!c || c.unplanned || !(b > 0)) return spent > 0.5 ? 'pur' : '';
   if (spent > b + 0.5) return 'bad';
   const f = elapsed(key).f;
@@ -3211,7 +3238,7 @@ function cycleOutlook(T, key) {
   const cats = state.config.categories.filter(c => c.type === 'Expense'), e = elapsed(key);
   const f = e.f >= 1 ? 1 : Math.max(e.f, Math.min(1, 3 / e.days)); // the first few days are too early to read a rate
   let budget = 0, proj = 0;
-  cats.forEach(c => { const sp = T.byCat[c.id] || 0, b = budgetOf(c, sp); budget += b;
+  cats.forEach(c => { const sp = T.byCat[c.id] || 0, b = budgetOf(c, sp, key); budget += b;
     proj += (c.unplanned || isLumpy(c) || !(b > 0) || e.f >= 1) ? Math.max(sp, isLumpy(c) && e.f < 1 ? b : sp) : sp / f; });
   const unl = Object.keys(T.byCat).filter(id => !state.config.categories.some(c => c.id === id)).reduce((a, id) => a + T.byCat[id], 0);
   proj += unl;
@@ -3236,7 +3263,7 @@ function catIco(c) {
 function renderOverview(X) {
   const key = state.cur, e = elapsed(key), list = X.byCycle[key] || [], T = cycleTotals(list, X);
   const cats = state.config.categories.filter(c => c.type === 'Expense');
-  const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id]), 0);
+  const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id], key), 0);
   const OL = cycleOutlook(T, key), saved = OL.saved, rate = T.inc > 0 ? saved / T.inc : null;
   const unknown = Object.keys(T.byCat).filter(id => !X.cm[id]).reduce((a, id) => a + T.byCat[id], 0);
 
@@ -3274,12 +3301,12 @@ function renderOverview(X) {
   const ch = cashInHand(X);
   const cashTile = ch.any ? `<div class="htile cashtile"${whyAttr(ch.accts.length === 1 ? 'w-acct:' + ch.accts[0].id : 'ov-cash')}><div class="hn"><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span><span>Cash in hand</span></div><div class="ha num fit">${rs(ch.v)}</div>
       <div class="hs">${ch.accts.length === 1 ? balNote(X.latest[ch.accts[0].id]) : 'recorded ' + fmtDM(ch.date) + ' in Wealth'}</div></div>` : '';
-  const tiles = cashTile + cats.map(c => { const spent = T.byCat[c.id] || 0, budget = budgetOf(c, spent); return (budget > 0 || spent) ? tile(c, c.name, spent, budget, !!c.unplanned, 'ov-cat:' + c.id) : ''; }).join('')
+  const tiles = cashTile + cats.map(c => { const spent = T.byCat[c.id] || 0, budget = budgetOf(c, spent, key); return (budget > 0 || spent) ? tile(c, c.name, spent, budget, !!c.unplanned, 'ov-cat:' + c.id) : ''; }).join('')
     + (unknown ? tile(null, 'Unlisted', unknown, 0, false, 'ov-unl') : '');
 
   const inst = coarse.matches && !isInstalled() && !readPref().instHide ? `<div class="inst"><span class="mt-ic"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg></span><span class="it"><b>Install the app</b><span>Full screen, with a clean keyboard and no web address above it.</span></span><button class="btn sm primary" type="button" data-act="install-go">Install</button><button class="ix" type="button" data-act="inst-x" aria-label="Not now"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>` : '';
   // Spending by category, folded like the sections under it; the closed line says how many are over or running fast.
-  const stc = cats.map(c => { const sp = T.byCat[c.id] || 0; return (budgetOf(c, sp) > 0 || sp) ? catStatus(c, sp, key) : null; }).filter(x => x != null);
+  const stc = cats.map(c => { const sp = T.byCat[c.id] || 0; return (budgetOf(c, sp, key) > 0 || sp) ? catStatus(c, sp, key) : null; }).filter(x => x != null);
   const nOver = stc.filter(x => x === 'bad').length, nFast = stc.filter(x => x === 'warn').length;
   const spendMeta = nOver ? [nOver + ' over', 'bad'] : nFast ? [nFast + ' running fast', 'warn'] : [stc.length + (stc.length === 1 ? ' category' : ' categories'), ''];
   const spend = tiles ? ovSec('spend', 'ovx-spend', 'Spending', spendMeta[0], 'meta' + (spendMeta[1] ? ' ' + spendMeta[1] : ''), `<div class="hgrid">${tiles}</div>`) : '';
@@ -3450,7 +3477,7 @@ function budgetLeft(X) {
   // Still to spend: what each budgeted category has left this month. Overspending in one category, or
   // Discretionary spending, doesn't shrink what's still set aside for the others.
   const key = cycleKeyOf(todayStr()), T = cycleTotals(X.byCycle[key], X);
-  const rows = state.config.categories.filter(c => c.type === 'Expense' && !c.unplanned && +c.budget > 0).map(c => { const b = +c.budget, sp = T.byCat[c.id] || 0; return {c, b, sp, left: Math.max(0, b - sp)}; });
+  const rows = state.config.categories.filter(c => c.type === 'Expense' && !c.unplanned && budgetOf(c, 0, key) > 0).map(c => { const b = budgetOf(c, 0, key), sp = T.byCat[c.id] || 0; return {c, b, sp, left: Math.max(0, b - sp)}; });
   return {key, rows, budget: rows.reduce((a, r) => a + r.b, 0), spent: T.exp, left: rows.reduce((a, r) => a + r.left, 0)};
 }
 // FDs: months until a "Matures" text such as "About Nov 2032", "Mar-2031" or "2030" (a bare year counts as its end).
@@ -5403,7 +5430,7 @@ function whyBuild(k) {
   const X = ctx(), i = k.indexOf(':'), kind = i < 0 ? k : k.slice(0, i), arg = i < 0 ? '' : k.slice(i + 1), sfx = at ? '@' + at : '';
   const key = at || state.cur, list = X.byCycle[key] || [], T = cycleTotals(list, X), cl = cycleLabel(key);
   const cats = state.config.categories.filter(c => c.type === 'Expense');
-  const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id]), 0);
+  const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id], key), 0);
   if (kind === 'ov-inc') {
     const xs = list.filter(t => X.typeOf(t) === 'Income').sort(byDateDesc).map(t => entLine(t, X, t.amount));
     return {title: 'Income', head: cl, value: rs(T.inc), sections: [{title: 'Money received', lines: xs.length ? xs : [{label: 'No income entries in ' + cl, text: ''}], total: {label: 'Income', v: T.inc}}]};
@@ -5430,7 +5457,8 @@ function whyBuild(k) {
     const c = X.cm[arg], xs = list.filter(t => X.typeOf(t) === 'Expense' && (kind === 'ov-unl' ? !X.cm[t.cat] : t.cat === arg));
     if (kind === 'ov-cat' && !c) return null;
     const spent = sum(xs, t => t.refund ? -t.amount : t.amount), secs = [{title: 'Entries', lines: xs.length ? spendLines(xs, X) : [{label: 'No entries in ' + cl, text: ''}], total: {label: 'Spent', v: spent}}];
-    if (c && !c.unplanned && +c.budget > 0) secs.push({title: 'Against the budget', lines: [{label: 'Budget', v: +c.budget}, {label: 'Spent', v: -spent}], total: {label: spent > +c.budget ? 'Over budget' : 'Left', v: +c.budget - spent}});
+    const cb = c ? budgetOf(c, spent, key) : 0;
+    if (c && !c.unplanned && cb > 0) secs.push({title: 'Against the budget', lines: [{label: 'Budget', sub: key < cycleKeyOf(todayStr()) && cb !== (+c.budget || 0) ? 'as it was in ' + cl + '; now ' + rs(+c.budget || 0) : '', v: cb}, {label: 'Spent', v: -spent}], total: {label: spent > cb ? 'Over budget' : 'Left', v: cb - spent}});
     if (c && c.unplanned) secs.push({title: 'Budget', lines: [{label: 'No budget: spending outside the plan', sub: 'counts in Spent, adds nothing to the budget', text: rs(0)}]});
     return {title: c ? c.name : 'Unlisted', head: cl, value: rs(spent), sections: secs};
   }
@@ -5440,7 +5468,7 @@ function whyBuild(k) {
   }
   if (kind === 'm') { // one month: income − spent = saved, then where the money went
     const mk = arg, T2 = cycleTotals(X.byCycle[mk], X), O = cycleOutlook(T2, mk), ml = cycleLabel(mk);
-    const bycat = cats.filter(c => T2.byCat[c.id]).map(c => { const v = T2.byCat[c.id], st = catStatus(c, v, mk), b = budgetOf(c, v);
+    const bycat = cats.filter(c => T2.byCat[c.id]).map(c => { const v = T2.byCat[c.id], st = catStatus(c, v, mk), b = budgetOf(c, v, mk);
       return {label: c.name, sub: (STATUS_WORD[st] || '') + (b > 0 && !c.unplanned ? ' · budget ' + rs(b) : ''), v, k: 'ov-cat:' + c.id + '@' + mk}; });
     return {title: ml, head: 'Saved', value: T2.inc > 0 ? rs(O.saved) : '—', sub: T2.inc > 0 ? pct(O.saved / T2.inc) + ' of income kept' : '', sections: [
       {title: 'Income − the higher of budget or spent', lines: [{label: 'Income', v: T2.inc, k: 'ov-inc@' + mk}, {label: O.budget >= T2.exp ? 'Budget' : 'Spent', sub: STATUS_WORD[O.st] + ' · spent ' + rs(T2.exp) + ' of ' + rs(O.budget), v: -O.held, k: 'ov-exp@' + mk}], total: {label: 'Saved', v: O.saved}},
@@ -5850,7 +5878,7 @@ function renderSetup(X) {
       <p class="sday-q">Each cycle starts on day</p>
       <div class="sday-grid" role="radiogroup" aria-label="Cycle start day">${days.map(n => `<button type="button" role="radio" class="sday-d" data-act="stp-day" data-v="${n}" aria-checked="${n === +d.cycleStartDay}">${n}</button>`).join('')}</div>
       <p class="hint sday-h">Set it to your salary day. A cycle is named after the month it ends in.</p></div></section>
-    <section class="card"><div class="sec-h"><h2>Categories and monthly budgets</h2><span class="hint">Names show everywhere (tiles, entries, filters), in this order. The button label is the short name on the Add entry buttons; blank uses the full name.</span></div>
+    <section class="card"><div class="sec-h"><h2>Categories and monthly budgets</h2><span class="hint">Names show everywhere (tiles, entries, filters), in this order. The button label is the short name on the Add entry buttons; blank uses the full name. A budget you change counts from this month on; earlier months keep the budgets they had.</span></div>
       <div class="ed srl" id="catEd">${catRows}</div>
       <div class="row-actions"><button class="sr-add" type="button" data-act="add-cat"><svg class="ic"><use href="#i-plus"/></svg>Add category</button></div></section>
     <section class="card"><div class="sec-h"><h2>Accounts</h2><span class="hint">For net worth. Bank accounts you pay with come from the Vault. Cards are not kept here: each card's settings are on Card bills (tap a card, then Card settings).</span></div>
@@ -6583,7 +6611,8 @@ function ensureInvestCat() {
 /* One-time settings updates, made once on the Owner's phone after a fresh copy has come from the sheet, each logged in
    config.migrations so it never runs twice. Each one copies today's behaviour exactly. Returns the changed copy, or null.
    - roles (P2.1): every Transfer category without a role that today's name rule treats as a card payment gets
-     role cardpay; one that it treats as ATM cash gets role atm. After this only roles and ids decide (namesDecide). */
+     role cardpay; one that it treats as ATM cash gets role atm. After this only roles and ids decide (namesDecide).
+   - budgetHist (P2.9): today's budgets are frozen as the first budget version, used by every month so far. */
 function migrateConfig(cfg) {
   if (!cfg || !Array.isArray(cfg.categories)) return null;
   const done = cfg.migrations || {}; let out = null;
@@ -6596,6 +6625,11 @@ function migrateConfig(cfg) {
       else if (c.id === 'atm' || /\batm\b|cash withdraw/i.test(c.name || '')) c.role = 'atm';
     });
     c2.migrations = Object.assign({}, c2.migrations, {roles: Date.now()});
+  }
+  if (!done.budgetHist) { // P2.9: today's budgets become the version every month so far uses, so no month changes now
+    const c2 = w();
+    if (!Array.isArray(c2.budgetHist) || !c2.budgetHist.length) c2.budgetHist = [{from: '', b: budgetSnap(c2.categories)}];
+    c2.migrations = Object.assign({}, c2.migrations, {budgetHist: Date.now()});
   }
   return out;
 }
@@ -7739,6 +7773,7 @@ document.addEventListener('click', async ev => {
     });
     delete d.cashStart; // cash in hand is the Cash balance recorded in Wealth
     if (problem) { state.setupErr = problem; renderSaveBar(); return; }
+    const bh = budgetHistNext(state.config.budgetHist, state.config.categories, d.categories, cycleKeyOf(todayStr())); if (bh) d.budgetHist = bh; // P2.9: from this month on
     try { await API.saveConfig(clone(d)); state.dirty = false; state.setupErr = ''; state.draft = null; toast('Setup saved'); render(); } catch (e) { state.setupErr = writeErr(e); renderSaveBar(); }
   }
   else if (act === 'export-json') offerFile('budget-tracker-backup-' + todayStr() + '.json', JSON.stringify(backupObj(), null, 1), 'application/json');

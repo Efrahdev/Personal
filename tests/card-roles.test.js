@@ -8,7 +8,7 @@ const X = require('./lib/extract');
 const plain = o => JSON.parse(JSON.stringify(o));
 function load(cfg) {
   const sb = {state: {config: cfg, cardfix: {}}, clone: o => JSON.parse(JSON.stringify(o)), Date, Math, Object, JSON, Array, String};
-  const f = X.load(X.read('index.html'), ['namesDecide', 'isCardPay', 'isInvest', 'isAtm', 'moneyMoves', 'migrateConfig'], sb);
+  const f = X.load(X.read('index.html'), ['namesDecide', 'isCardPay', 'isInvest', 'isAtm', 'moneyMoves', 'budgetSnap', 'migrateConfig'], sb);
   return {sb, f};
 }
 const CATS = [
