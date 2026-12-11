@@ -800,6 +800,7 @@ details.ct-hist[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .ck{display:flex;flex-direction:column;gap:10px;padding:4px 18px 16px}.ck-i{padding:12px 14px;border-radius:14px;background:var(--fill,rgba(127,127,127,.08))}
 .ck-t{font-weight:700}.ck-w{color:var(--ink-3);font-size:calc(14px*var(--fs,1));margin-top:2px}.ck-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}.ck-f select{min-height:38px;max-width:100%}
 .cu-conf{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:8px}.cu-conf .f{display:block;min-width:0}.cu-conf .cu-wide{grid-column:1/-1}.cu-conf .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cu-conf input,.cu-conf select{width:100%}.cu-rm{margin-top:12px;color:var(--bad)}.cu-rmb{margin-top:10px;padding:12px;border-radius:12px;background:var(--bad-soft);color:var(--ink)}.cu-rmb p{margin:0}.cu-rmb .ck-f select{flex:1 1 140px}.ck-wrap{margin-bottom:14px}
+.cbsec>details>summary{cursor:pointer;list-style:none}.cbsec>details>summary::-webkit-details-marker{display:none}.cbsec .sec-h h2::after{content:' ▸';color:var(--ink-3)}.cbsec>details[open] .sec-h h2::after{content:' ▾'}.cb-f .f{display:block;flex:1 1 140px;min-width:0}.cb-f .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cb-f input{width:100%}.cb-pv{margin:8px 0 0}.cb-intro{margin:0;padding:0 18px 4px}
 .cu-seg{display:flex}.cu-seg .segb{flex:1 1 0}.cu-ht{font-weight:700;margin:6px 0 4px;font-size:calc(14px*var(--fs,1));color:var(--ink-3)}
 .adjform{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px}
 .adjkind{align-self:stretch;display:grid;grid-template-columns:1fr 1fr}.adjkind .segb,.adjsign .segb{white-space:nowrap;padding:0 12px}.adjexp{margin:0}
@@ -2442,7 +2443,8 @@ body[data-view="contacts"] main{padding:0}
         <label class="f"><span class="fl2">Pay By</span><select id="cuDd" data-cc="dueDay"></select></label>
         <label class="f cu-wide"><span class="fl2">Limit ₹</span><input id="cuLim" type="text" inputmode="numeric" data-cc="limit" placeholder="—"></label>
       </div>
-      <p class="hint" style="margin:6px 0 0">What you owed when you started tracking. Leave at 0 if every past spend is an entry. Entries dated before the As of day are treated as inside these figures; adjustments made here always count.</p>
+      <div id="cuBase" class="cu-base"></div>
+      <p class="hint" style="margin:6px 0 0">Starting figures, used only while the card has no baseline: what you owed when you started tracking. Leave at 0 if every past spend is an entry. Entries dated before the As of day are treated as inside these figures; adjustments made here always count.</p>
       <div class="kgrid cu-conf">
         <label class="f"><span class="fl2">Billed, unpaid ₹</span><input id="cuOb" type="text" inputmode="numeric" data-cc="openBilled" placeholder="0"></label>
         <label class="f"><span class="fl2">Not yet billed ₹</span><input id="cuOu" type="text" inputmode="numeric" data-cc="openUnbilled" placeholder="0"></label>
@@ -6158,7 +6160,19 @@ const cuAmtTxt = v => +v ? INR.format(Math.round(+v)) : '';
 function cuConfFill(card) {
   $('#cuName').value = card.name || ''; paint($('#cuSd'), cuDays(card.stmtDay || 1)); paint($('#cuDd'), cuDays(card.dueDay, 'About 20 days later'));
   $('#cuLim').value = cuAmtTxt(card.limit); $('#cuOb').value = cuAmtTxt(card.openBilled); $('#cuOu').value = cuAmtTxt(card.openUnbilled); $('#cuOd').value = card.openDate || '';
-  cuConfPv();
+  cuConfPv(); cuBaseFill(card);
+}
+// The card's baseline and every one set before it (P2.5), newest first. × marks one removed (the row stays in the sheet).
+function cuBaseFill(card) {
+  const box = $('#cuBase'); if (!box) return;
+  const cur = cardBase(card.id), all = (state.bases || []).filter(b => b && b.card === card.id).slice().sort((a, b) => (+b.at || 0) - (+a.at || 0));
+  const row = b => `<div class="li adjrow"><div class="l"><div class="t1">${esc(rs(b.owed) + ' owed on ' + fmtDate(b.date) + (b === cur ? ' · in use' : b.removed ? ' · removed' : ''))}</div>
+    <div class="t2">${esc([b.billed !== '' && b.billed != null && Math.abs(+b.billed - +b.owed) >= 0.5 ? rs(b.billed) + ' billed' : '', +b.at ? 'set ' + fmtDM(ymd(new Date(+b.at))) : '', b.by || '', b.note || ''].filter(Boolean).join(' · '))}</div></div>
+    ${b.removed ? '' : `<button class="icon-btn" type="button" data-act="cu-basedel" data-id="${esc(b.id)}" aria-label="Remove this baseline">×</button>`}</div>`;
+  paint(box, `<div class="cu-ht">Baseline</div><p class="hint" style="margin:0 0 6px">${cur ? 'Entries on this card dated on or before ' + esc(fmtDate(cur.date)) + ' are inside the baseline and not counted again. The starting figures below are not used while it is set.'
+      : 'No baseline yet, so the starting figures below are used. A baseline starts the card from a statement you can read.'}</p>
+    ${isEntry() ? '' : `<button class="btn sm" type="button" data-act="cu-base">${cur ? 'Set a new baseline' : 'Set a baseline'}</button>`}
+    ${all.length ? `<div class="list adjlist" style="margin-top:8px">${all.map(row).join('')}</div>` : ''}`);
 }
 function cuConfRead() {
   const n = v => Math.max(0, Math.round(parseSigned(String(v || '')) || 0));
@@ -6221,6 +6235,13 @@ document.addEventListener('click', async ev => {
   if (a === 'cu-mode') { const was = CU.mode; CU.mode = b.dataset.v; if (was !== CU.mode) $('#cuAmt').value = ''; cuFill(CU.mode === 'set'); return; }
   if (a === 'cu-del') { if (!arm(b, 'cu' + b.dataset.id, '✓')) return;
     try { const X0 = ctx(), t = X0.txns.find(x => x.id === b.dataset.id); await API.delTxn(b.dataset.id, b.dataset.doc); impactToast('Adjustment deleted', t, null, X0); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
+  if (a === 'cu-base') { const card = cuCard(); if (!card) return; $('#cuScrim').hidden = true; CB.open[card.id] = true; CB.sec = true; delete CB.d[card.id];
+    if (location.hash !== '#cards') location.hash = '#cards'; else render();
+    setTimeout(() => { const r = document.querySelector('.cb-row[data-cb="' + CSS.escape(card.id) + '"]'); if (r) r.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 200); return; }
+  if (a === 'cu-basedel') { const card = cuCard(); if (!card) return; if (!state.basesOk) { toast(CB_OLD_SCRIPT, 'bad', 5000); return; } if (!arm(b, 'cub' + b.dataset.id, '✓')) return;
+    try { const X0 = ctx(), was = r2(cardLedger(card, X0).owed); await API.delBase(b.dataset.id); const nxt = cardBase(card.id), now = r2(cardLedger(card, ctx()).owed);
+      toast('Baseline removed. ' + (nxt ? 'The baseline of ' + fmtDM(nxt.date) + ' is used again' : 'The starting figures are used again') + '. Owed now ' + rs(was) + ' → ' + rs(now) + '.', '', 4000); cuFill(false); cuBaseFill(card); }
+    catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-unfix') { if (!arm(b, 'cuf' + b.dataset.sd, '✓')) return;
     try { await API.putFix(CU.id, b.dataset.sd, null); toast('Using the worked-out amount for that bill'); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-zero') { const card = cuCard(); if (!card) return; if (!arm(b, 'cuz' + CU.id, 'Tap again to set to zero')) return;
@@ -6484,7 +6505,7 @@ const dueOf = (card, sd) => card && +card.dueDay ? dueFor(sd, dayOf(card.dueDay,
    opt.noBase: work it out as if the card had no baseline. */
 function cardLedger(card, X, opt) {
   const S = dayOf(card.stmtDay, 1), D = +card.dueDay ? dayOf(card.dueDay, 1) : null, today = todayStr();
-  const B0 = opt && opt.noBase ? null : cardBase(card.id), base = B0 && /^\d{4}-\d{2}-\d{2}$/.test(B0.date || '') && B0.date <= today ? B0 : null;
+  const B0 = opt && opt.noBase ? null : opt && opt.base ? opt.base : cardBase(card.id), base = B0 && /^\d{4}-\d{2}-\d{2}$/.test(B0.date || '') && B0.date <= today ? B0 : null;
   const charges = [], pays = [], before = [], sched = [], inside = [];
   let openB = +card.openBilled || 0, openU = +card.openUnbilled || 0, openDate = /^\d{4}-\d{2}-\d{2}$/.test(card.openDate || '') ? card.openDate : null;
   let sd0 = null, sd1 = null;
@@ -6840,6 +6861,124 @@ function ctEntries(L) {
     ${groups.length ? groups.join('') : '<p class="hint" style="margin:0;padding:4px 18px 14px">No entries on this card yet.</p>'}</details>`;
 }
 document.addEventListener('toggle', ev => { const d = ev.target; if (d && d.classList && d.classList.contains('ct-ent')) { state.openEnt = state.openEnt || {}; state.openEnt[d.dataset.ent] = d.open; } }, true);
+/* ---------- Card baselines (P2.5, §3.5) ----------
+   One figure per card: what you owed at the end of a day you pick, normally its last Stmt Date. Saving adds a row to
+   the CardBaselines tab (cardBase uses the newest); entries on that card dated on or before the day are then inside it.
+   Only the card changes, never a bank. Typed values wait in CB.d until saved, so a redraw never loses them. */
+const CB = {open: {}, d: {}, sec: null};
+// The last Stmt Date before today: the statement whose "Total amount due" you can read.
+function cbDefaultDate(card, today) { const S = dayOf(card.stmtDay, 1); return stepStmt(stmtFor(today || todayStr(), S), S, -1); }
+const cbBilled = (owed, unb) => owed <= 0 ? owed : r2(Math.min(owed, Math.max(0, owed - unb)));
+// What the app thinks you owed at the end of that day. When the day is not a Stmt Date, unb = spends since the bill
+// before it (not billed yet), so "of which billed" = owed − unb.
+function cbGuess(card, X, date) {
+  const S = dayOf(card.stmtDay, 1), s0 = stmtFor(date, S), onSd = s0 === date, owed = r2(cardOwedAsOf(cardLedger(card, X), date));
+  if (onSd) return {owed, billed: owed, onSd, unb: 0};
+  const sd0 = stepStmt(s0, S, -1);
+  const unb = r2(X.txns.filter(t => t.card === card.id && t.date > sd0 && t.date <= date && !isCardPay(t.cat, X.cm))
+    .reduce((a, t) => a + (t.refund || X.typeOf(t) === 'Income' ? -t.amount : t.amount), 0));
+  return {owed, billed: cbBilled(owed, unb), onSd, unb};
+}
+// Checks a baseline being typed. Returns {date, owed, billed, onSd} (billed '' = all of it billed) or {err}.
+function cbRead(card, d, today) {
+  today = today || todayStr();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) return {err: 'Pick the day.'};
+  if (d.date > today) return {err: 'Pick today or an earlier day: a baseline is what you owed on that day.'};
+  const owed = parseSigned(d.owed);
+  if (owed === null || isNaN(owed)) return {err: 'Type what you owed at the end of ' + fmtDM(d.date) + ', like 41250.'};
+  const S = dayOf(card.stmtDay, 1), onSd = stmtFor(d.date, S) === d.date;
+  let billed = '';
+  if (!onSd && owed > 0 && String(d.billed == null ? '' : d.billed).trim() !== '') {
+    billed = parseSigned(d.billed);
+    if (billed === null || isNaN(billed) || billed < 0) return {err: 'Type how much of it was billed, like 30000, or leave it blank.'};
+    if (billed > owed) return {err: 'Billed can’t be more than what you owed.'};
+    billed = r2(billed);
+  }
+  return {date: d.date, owed: r2(owed), billed, onSd};
+}
+// The line under a baseline being typed (§3.5): owed now before → after, and what goes inside it.
+function cbPreview(card, X, d, now) {
+  const v = cbRead(card, d); if (v.err) return {err: v.err};
+  const L0 = cardLedger(card, X), L1 = cardLedger(card, X, {base: {id: '', card: card.id, date: v.date, owed: v.owed, billed: v.billed, at: now || Date.now()}});
+  const es = n => n + (n === 1 ? ' entry' : ' entries'), ins = L1.inside;
+  const sp = r2(ins.filter(t => !isCardPay(t.cat, X.cm)).reduce((a, t) => a + (t.refund || X.typeOf(t) === 'Income' ? -t.amount : t.amount), 0));
+  const pd = r2(ins.filter(t => isCardPay(t.cat, X.cm)).reduce((a, t) => a + t.amount, 0));
+  const tot = [Math.abs(sp) >= 0.5 ? rs(sp) + ' spent' : '', pd >= 0.5 ? rs(pd) + ' paid' : ''].filter(Boolean).join(', ');
+  const after = X.txns.filter(t => t.card === card.id && t.date > v.date).length;
+  const figs = Object.keys((state.cardfix[card.id] || {}).fix || {}).filter(k => k <= v.date).length;
+  const parts = ['Owed now ' + rs(L0.owed) + ' → ' + rs(L1.owed) + '.'];
+  parts.push(ins.length ? es(ins.length) + ' dated on or before ' + fmtDM(v.date) + (tot ? ' (' + tot + ')' : '') + (ins.length === 1 ? ' is' : ' are') + ' inside the baseline.' : 'No entry on this card is dated on or before ' + fmtDM(v.date) + '.');
+  parts.push(after ? es(after) + ' after it count.' : 'No entries after it yet.');
+  if (figs) parts.push(figs + (figs === 1 ? ' old typed bill figure is' : ' old typed bill figures are') + ' now inside the baseline.');
+  if (!v.onSd && v.owed > 0) { const S = dayOf(card.stmtDay, 1), s1 = stmtFor(v.date, S); parts.push('The billed part goes on the bill of ' + fmtDM(stepStmt(s1, S, -1)) + ', the rest on the bill of ' + fmtDM(s1) + '.'); }
+  if (L0.base) parts.push('It replaces the baseline of ' + fmtDM(L0.base.date) + ' (' + rs(L0.base.owed) + '), which stays in the history.');
+  else if (+card.openBilled || +card.openUnbilled) parts.push('Your starting figures in Card settings are not used while a baseline is set.');
+  return {text: parts.join(' '), v, before: r2(L0.owed), after: r2(L1.owed)};
+}
+// The row saved to the CardBaselines tab (Set by is filled in by the script).
+function cbRecord(card, v, note, now) { return {id: newId(), card: card.id, date: v.date, owed: v.owed, billed: v.billed, at: now || Date.now(), note: String(note || '').trim()}; }
+const cbAmt = v => (v < 0 ? '-' : '') + INR.format(Math.round(Math.abs(v)));
+// What is typed for a card, pre-filled with the app's own figures until you type over them.
+function cbDraft(card, X) {
+  const d = CB.d[card.id] || (CB.d[card.id] = {date: cbDefaultDate(card), owed: '', billed: '', note: '', ot: false, bt: false});
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d.date) && (!d.ot || !d.bt)) { const g = cbGuess(card, X, d.date);
+    if (!d.ot) d.owed = cbAmt(g.owed);
+    if (!d.bt) { const o = parseSigned(d.owed); d.billed = g.onSd ? '' : cbAmt(cbBilled(o === null || isNaN(o) ? g.owed : o, g.unb)); } }
+  return d;
+}
+const cbBaseText = (b, today) => 'Baseline: ' + rs(b.owed) + ' owed on ' + fmtDate(b.date) + (b.billed !== '' && b.billed != null && Math.abs(+b.billed - +b.owed) >= 0.5 ? ' (' + rs(b.billed) + ' billed)' : '')
+  + (b.date > (today || todayStr()) ? ' · counts from that day' : '') + (+b.at ? ' · set ' + fmtDM(ymd(new Date(+b.at))) : '') + (b.note ? ' · ' + b.note : '');
+function cbHtml(X) {
+  const cards = cardList(); if (!cards.length) return '';
+  const today = todayStr(), missing = cards.filter(k => !cardBase(k.id)).length, open = CB.sec === null ? missing > 0 : CB.sec;
+  const rows = cards.map(k => {
+    const b = cardBase(k.id), id = esc(k.id);
+    const now = b ? cbBaseText(b, today) : 'No baseline yet. ' + ((+k.openBilled || +k.openUnbilled) && k.openDate ? 'Worked out from your starting figures of ' + fmtDM(k.openDate) + '.' : 'Every entry on it counts.');
+    const head = `<div class="ck-t">${esc(k.name)}</div><div class="ck-w">${esc(now)}</div>`;
+    if (b && !CB.open[k.id]) return `<div class="ck-i cb-row" data-cb="${id}">${head}<div class="ck-f"><button class="btn ghost sm" type="button" data-act="cb-open" data-card="${id}">New baseline</button></div></div>`;
+    const d = cbDraft(k, X), onSd = /^\d{4}-\d{2}-\d{2}$/.test(d.date) && stmtFor(d.date, dayOf(k.stmtDay, 1)) === d.date, pv = cbPreview(k, X, d);
+    return `<div class="ck-i cb-row" data-cb="${id}">${head}
+      <div class="ck-f cb-f">
+        <label class="f"><span class="fl2">Owed at the end of</span><input type="date" id="cb-d-${id}" data-cb-k="date" data-card="${id}" max="${today}" value="${esc(d.date)}"></label>
+        <label class="f"><span class="fl2">Owed then ₹</span><input type="text" inputmode="decimal" autocomplete="off" id="cb-o-${id}" data-cb-k="owed" data-card="${id}" value="${esc(d.owed)}"></label>
+        <label class="f cb-bw"${onSd ? ' hidden' : ''}><span class="fl2">Of which billed ₹</span><input type="text" inputmode="decimal" autocomplete="off" id="cb-b-${id}" data-cb-k="billed" data-card="${id}" value="${esc(d.billed)}"></label>
+        <label class="f"><span class="fl2">Note (optional)</span><input type="text" autocomplete="off" id="cb-n-${id}" data-cb-k="note" data-card="${id}" value="${esc(d.note)}" placeholder="Statement of ${esc(fmtDM(/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : today))}"></label>
+      </div>
+      <p class="hint cb-pv" aria-live="polite">${esc(pv.err || pv.text)}</p>
+      <div class="ck-f"><button class="btn sm primary" type="button" data-act="cb-save" data-card="${id}">Save baseline</button>${b ? `<button class="btn ghost sm" type="button" data-act="cb-cancel" data-card="${id}">Cancel</button>` : ''}</div></div>`;
+  }).join('');
+  return `<section class="card ck-wrap cbsec"><details id="cbSec"${open ? ' open' : ''}><summary class="sec-h"><h2>Card baselines</h2><span class="hint">${missing ? missing + (missing === 1 ? ' card has' : ' cards have') + ' none yet' : 'Every card has one'}</span></summary>
+    <p class="hint cb-intro">For each card, type what you owed at the end of a day you pick: normally its last Stmt Date, using the Total amount due on that statement. Every entry on that card dated on or before that day is then inside the baseline and is not counted again. Only the card changes, never a bank balance. After that, change a card's figures with Update card.</p>
+    <div class="ck">${rows}</div></details></section>`;
+}
+function cbInput(el) {
+  const id = el.dataset.card, card = cardList().find(k => k.id === id), d = CB.d[id], row = el.closest('.cb-row'); if (!card || !d || !row) return;
+  const k = el.dataset.cbK; if (d[k] === el.value) return; d[k] = el.value;
+  if (k === 'owed') d.ot = true; else if (k === 'billed') d.bt = true;
+  const X = ctx(), okDate = /^\d{4}-\d{2}-\d{2}$/.test(d.date || '');
+  if (okDate && (k === 'date' || k === 'owed')) { const g = cbGuess(card, X, d.date), box = n => row.querySelector(`[data-cb-k="${n}"]`);
+    if (k === 'date' && !d.ot) { d.owed = cbAmt(g.owed); if (box('owed')) box('owed').value = d.owed; }
+    if (!d.bt) { const o = parseSigned(d.owed); d.billed = g.onSd ? '' : cbAmt(cbBilled(o === null || isNaN(o) ? g.owed : o, g.unb)); if (box('billed')) box('billed').value = d.billed; } }
+  const bw = row.querySelector('.cb-bw'); if (bw) bw.hidden = !okDate || stmtFor(d.date, dayOf(card.stmtDay, 1)) === d.date;
+  const pv = row.querySelector('.cb-pv'); if (pv) { const r = cbPreview(card, X, d); pv.textContent = r.err || r.text; }
+}
+['input', 'change'].forEach(t => document.addEventListener(t, ev => { const el = ev.target; if (el && el.dataset && el.dataset.cbK) cbInput(el); }));
+document.addEventListener('toggle', ev => { if (ev.target && ev.target.id === 'cbSec') CB.sec = ev.target.open; }, true);
+const CB_OLD_SCRIPT = 'Baselines need the updated script: paste the new Code.gs into this sheet’s Apps Script and deploy a new version, then try again.';
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act^="cb-"]'); if (!b) return;
+  const a = b.dataset.act, card = cardList().find(k => k.id === b.dataset.card); if (!card) return;
+  if (a === 'cb-open') { CB.open[card.id] = true; delete CB.d[card.id]; render(); return; }
+  if (a === 'cb-cancel') { CB.open[card.id] = false; delete CB.d[card.id]; render(); return; }
+  if (a !== 'cb-save') return;
+  const row = b.closest('.cb-row'), pv = row && row.querySelector('.cb-pv'), fail = m => { if (pv) pv.textContent = m; toast(m, 'bad', 5000); };
+  if (!state.basesOk) return fail(CB_OLD_SCRIPT);
+  const d = CB.d[card.id]; if (!d) return;
+  const r = cbPreview(card, ctx(), d); if (r.err) return fail(r.err);
+  const rec = cbRecord(card, r.v, d.note); delete CB.d[card.id]; CB.open[card.id] = false;
+  try { await API.putBase(rec); toast('Baseline saved. ' + card.name + ': owed now ' + rs(r.before) + ' → ' + rs(r.after) + '.', '', 4000); }
+  catch (e) { CB.d[card.id] = d; CB.open[card.id] = true; fail(e.message || writeErr(e)); }
+});
 function renderCards(X) {
   const ae = document.activeElement, focusId = ae && ae.id && ae.closest && ae.closest('#v-cards') ? ae.id : null;
   const cards = cardList();
@@ -6876,7 +7015,7 @@ function renderCards(X) {
     ${rowsB.length ? `<div class="tscroll"><table class="rt"><thead><tr><th>Card</th><th>Stmt Date</th><th>Pay By</th><th class="n">Spent this budget cycle</th><th>Bill status</th></tr></thead>
       <tbody>${rowsB.join('')}<tr class="sum"><td colspan="3">Total on cards in ${cycleLabel(state.cur)}</td><td class="n">${rs(tot)}</td><td></td></tr></tbody></table></div>`
       : `<div class="empty">No card spends in ${cycleLabel(state.cur)} yet. Pick a card when you add an entry.</div>`}</section>`;
-  paint($('#v-cards'), `<a class="hint" href="#overview">‹ Back to Overview</a>${kpis}${isEntry() ? '' : checkHtml(X)}<div class="ctiles">${Ls.map(tileHtml).join('')}</div>${bridge}
+  paint($('#v-cards'), `<a class="hint" href="#overview">‹ Back to Overview</a>${kpis}${isEntry() ? '' : checkHtml(X) + cbHtml(X)}<div class="ctiles">${Ls.map(tileHtml).join('')}</div>${bridge}
     <p class="hint" style="margin:0">Your budget counts a card spend on the day you spend. Your bank collects it on the bill shown here. Paying a card bill is a transfer, not new spending, so nothing counts twice. Your cards come from the <a href="#vault">Vault</a>.</p>`);
   if (focusId) { const el = document.getElementById(focusId); if (el) { if (el.classList.contains('tin')) focusBox(el); else el.focus(); } }
 }
