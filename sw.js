@@ -34,8 +34,11 @@ const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
+// Step 0: the live app and the test copy share one origin, so each worker clears only its own old caches
+// (the test copy's names start with nb-) and never the other app's.
+function oldCaches(ks) { return ks.filter(k => k !== CACHE && k !== VENDOR && NB.ownCache(k)); }
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== VENDOR).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(oldCaches(ks).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Each page is kept under its own address: the budget app as index.html, the Reader as reader/index.html, Contacts as contacts/index.html.
 function pageKey(url) {
