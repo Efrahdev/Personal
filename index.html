@@ -801,7 +801,7 @@ details.ct-hist[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .ck-t{font-weight:700}.ck-w{color:var(--ink-3);font-size:calc(14px*var(--fs,1));margin-top:2px}.ck-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}.ck-f select{min-height:38px;max-width:100%}
 .cu-conf{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:8px}.cu-conf .f{display:block;min-width:0}.cu-conf .cu-wide{grid-column:1/-1}.cu-conf .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cu-conf input,.cu-conf select{width:100%}.cu-rm{margin-top:12px;color:var(--bad)}.cu-rmb{margin-top:10px;padding:12px;border-radius:12px;background:var(--bad-soft);color:var(--ink)}.cu-rmb p{margin:0}.cu-rmb .ck-f select{flex:1 1 140px}.ck-wrap{margin-bottom:14px}
 .cbsec>details>summary{cursor:pointer;list-style:none}.cbsec>details>summary::-webkit-details-marker{display:none}.cbsec .sec-h h2::after{content:' ▸';color:var(--ink-3)}.cbsec>details[open] .sec-h h2::after{content:' ▾'}.cb-f .f{display:block;flex:1 1 140px;min-width:0}.cb-f .fl2{display:block;font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600;margin-bottom:4px}.cb-f input{width:100%}.cb-pv{margin:8px 0 0}.cb-intro{margin:0;padding:0 18px 4px}
-.cu-seg{display:flex}.cu-seg .segb{flex:1 1 0}.cu-ht{font-weight:700;margin:6px 0 4px;font-size:calc(14px*var(--fs,1));color:var(--ink-3)}
+.cu-seg{display:flex}.cu-seg .segb{flex:1 1 0}.cu-seg4 .segb{padding-left:4px;padding-right:4px;white-space:nowrap}.cu-ht{font-weight:700;margin:6px 0 4px;font-size:calc(14px*var(--fs,1));color:var(--ink-3)}
 .adjform{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px}
 .adjkind{align-self:stretch;display:grid;grid-template-columns:1fr 1fr}.adjkind .segb,.adjsign .segb{white-space:nowrap;padding:0 12px}.adjexp{margin:0}
 .adjgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;align-items:end}
@@ -2425,15 +2425,19 @@ body[data-view="contacts"] main{padding:0}
       <button type="button" class="segb" data-act="cu-tab" data-v="conf" aria-pressed="false">Card settings</button>
     </div>
     <div id="cuBillPane">
-      <label class="field"><span>Which bill</span><select id="cuBill"></select></label>
-      <div class="seg cu-seg" id="cuMode" role="group" aria-label="How to update">
+      <div class="seg cu-seg cu-seg4" id="cuMode" role="group" aria-label="How to update">
         <button type="button" class="segb" data-act="cu-mode" data-v="set" aria-pressed="true">Set to</button>
         <button type="button" class="segb" data-act="cu-mode" data-v="add" aria-pressed="false">+ Add</button>
         <button type="button" class="segb" data-act="cu-mode" data-v="sub" aria-pressed="false">− Take off</button>
+        <button type="button" class="segb" data-act="cu-mode" data-v="cancel" aria-pressed="false">Cancel out</button>
       </div>
-      <label class="field"><span id="cuAmtL">What you owe on this card now ₹</span><input id="cuAmt" type="text" inputmode="decimal" placeholder="0"></label>
+      <label class="field" id="cuBillW"><span>Which bill, or when</span><select id="cuBill"></select></label>
+      <label class="field" id="cuDateW" hidden><span>Day</span><input id="cuDate" type="date"></label>
+      <label class="field" id="cuCancelW" hidden><span>Entry to cancel out</span><select id="cuCancel"></select></label>
+      <p class="hint" id="cuWhen" aria-live="polite" style="margin:0"></p>
+      <label class="field" id="cuAmtW"><span id="cuAmtL">What you owe on this card now ₹</span><input id="cuAmt" type="text" inputmode="decimal" placeholder="0"></label>
       <label class="field"><span>Note</span><input id="cuNote" type="text" placeholder="e.g. matched the bank app, EMI 3 of 6"></label>
-      <p class="hint" id="cuPrev" style="margin:0"></p>
+      <p class="hint" id="cuPrev" aria-live="polite" style="margin:0"></p>
       <div id="cuHist"></div>
     </div>
     <div id="cuConfPane" hidden>
@@ -6077,31 +6081,22 @@ async function ensureCardAdjCat() {
 /* ---------- The card sheet (owner's wish, Nov 2026) ----------
    Tap any card (Overview, Card bills, Wealth), then Update card. Everything about a card except its Vault details
    lives here: change any bill, past or coming (set it, add, take off, with a note), and the card's settings
-   (Stmt Date, Pay By, limit, starting figures). A bill change is saved as a "Card bill adjustment" entry dated on
-   that bill's Stmt Date, so the card's one ledger (cardLedger) stays the only source for every screen. */
-const CU = {id: '', tab: 'bill', mode: 'set', key: 'owed'};
+   (Stmt Date, Pay By, limit, baseline, starting figures). Every change is saved as a "Card bill adjustment" entry
+   (Set to, Add, Take off, or Cancel out an entry; dated today, on a bill, or any day: see cuPlan), so the card's one
+   ledger (cardLedger) stays the only source for every screen. */
+const CU = {id: '', tab: 'bill', mode: 'set', key: 'owed', date: '', cancel: ''};
 function cuBills(card, X) {
   const L = cardLedger(card, X), S = L.S, today = todayStr(), out = [], seen = new Set();
   const nx = L.nextSt ? L.nextSt.sd : stmtFor(today, S);
   const add = (o) => { if (seen.has(o.key)) return; seen.add(o.key); out.push(o); };
   add({key: 'owed', sd: nx, label: 'Total owed now (lands on the next bill)'});
+  add({key: 'date', sd: '', label: 'What you owed on a day you pick'});
   add({key: nx, sd: nx, label: 'Next bill · Stmt Date ' + fmtDate(nx) + (L.nextSt ? ' · ' + rs(L.nextSt.left) + ' so far' : '')});
   const after = stepStmt(nx, S, 1); add({key: after, sd: after, label: 'Bill after · Stmt Date ' + fmtDate(after)});
   L.stmts.filter(s => s.closed).slice().reverse().forEach(s => add({key: s.sd, sd: s.sd, label: 'Stmt Date ' + fmtDate(s.sd) + ' · bill ' + rs(s.billed) + ' · ' + (s.billed <= 0.005 ? 'nothing to pay' : s.left >= PAID_EPS ? rs(s.left) + ' left' : 'paid')}));
   let sd = L.stmts.length ? L.stmts[0].sd : nx;
   for (let i = 0, n = out.length; i < 36 - n; i++) { sd = stepStmt(sd, S, -1); add({key: sd, sd, label: 'Stmt Date ' + fmtDate(sd) + ' · nothing on it'}); }
   return {L, list: out};
-}
-// What the chosen change does: d = the adjustment entry, base → nb = the bill (or what you owe) before and after.
-function cuDiff(L, o) {
-  const raw = String($('#cuAmt').value || '').trim(); if (!raw) return null;
-  const v = CU.mode === 'set' ? parseSigned(raw) : parseAmount(raw);
-  if (v === null || isNaN(v) || (CU.mode !== 'set' && !(v > 0))) return NaN;
-  const by = CU.mode === 'add' ? Math.abs(v) : -Math.abs(v);
-  if (o.key === 'owed') { const nb = CU.mode === 'set' ? v : L.owed + by; return {d: r2(nb - L.owed), base: L.owed, nb: r2(nb), fold: false}; }
-  const st = L.stmts.find(x => x.sd === o.sd), base = st ? st.billed : 0, calc = st ? st.calc : 0, own = !!(st && st.own);
-  const nb = r2(CU.mode === 'set' ? v : base + by);
-  return {d: r2(nb - calc), base, nb, fold: own, own: own ? st.billed : 0};
 }
 // The date a bill change is saved on, so it counts now and still lands on that bill (R5, §3.4): "owed now" is today
 // (it lands on the next bill); a closed bill keeps its Stmt Date; the open bill is today; a later bill its first day.
@@ -6110,49 +6105,133 @@ function cuAdjDate(o, L) {
   if (o.sd <= today) return o.sd;
   const start = addDays(stepStmt(o.sd, L.S, -1), 1); return start > today ? start : today;
 }
+// The entries a "Cancel out" can pick: what counts on this card now (spends, refunds, payments), newest first. Card
+// adjustments are left out, because the × in Changes on this card deletes one.
+function cuCancelable(L, X) {
+  return L.charges.filter(c => !isCardAdj(c.t.cat, X.cm)).map(c => ({t: c.t, v: c.v, pay: false})).concat(L.pays.map(p => ({t: p.t, v: p.v, pay: true})))
+    .sort((a, b) => byDateDesc(a.t, b.t)).slice(0, 80);
+}
+const cuEntryLabel = (x, X) => fmtDM(x.t.date) + ' · ' + (x.t.note || (X.cm[x.t.cat] || {}).name || 'Entry') + ' · ' + (x.pay ? 'payment ' : x.v < 0 ? 'refund ' : '') + rs(x.t.amount);
+/* Everything one change on the card sheet would do (P2.6, §3.4), worked out without touching the page or the sheet.
+   sel: {key: 'owed' | 'date' | a bill's Stmt Date, mode: 'set' | 'add' | 'sub' | 'cancel', amt (typed), date (for
+   'date'), cancel (an entry id), note, now}. The change is one card adjustment entry (t), dated:
+   owed now → today (it lands on the next bill); a date you pick → that day; a bill → cuAdjDate; cancel out → the
+   entry's own day, for the opposite amount. It always counts from its date (R5) and, made now, counts even when dated
+   on or before the baseline (R2). Returns {date, lands, retro, from} (when it counts, also when nothing is typed yet),
+   then {empty} or {err} or {t, fold, what, base, nb, owedNow, owedAfter, step}. */
+function cuPlan(card, X, sel) {
+  const L = cardLedger(card, X), today = todayStr(), S = L.S, now = sel.now || Date.now(), mode = sel.mode, B = L.base;
+  let date = '', pick = null;
+  if (mode === 'cancel') { pick = cuCancelable(L, X).find(x => x.t.id === sel.cancel) || null; date = pick ? pick.t.date : ''; }
+  else if (sel.key === 'owed') date = today;
+  else if (sel.key === 'date') date = /^\d{4}-\d{2}-\d{2}$/.test(sel.date || '') ? sel.date : '';
+  else date = cuAdjDate({key: sel.key, sd: sel.key}, L);
+  const out = {L, date, lands: '', retro: false, from: ''};
+  if (date) { out.retro = !!(B && date <= B.date); out.lands = out.retro ? (stmtFor(date, S) <= L.sd0 ? L.sd0 : L.sd1) : stmtFor(date, S); out.from = date > today ? date : ''; }
+  let amount, what, base = null, nb = null, fold = false, st = null;
+  if (mode === 'cancel') {
+    if (!pick) return Object.assign(out, {empty: true});
+    amount = pick.pay ? pick.v : -pick.v; // a spend added to what you owe, so cancelling it takes off; a refund or payment the other way
+    what = 'Cancels: ' + cuEntryLabel(pick, X);
+  } else {
+    const raw = String(sel.amt || '').trim(); if (!raw) return Object.assign(out, {empty: true});
+    if (!date) return Object.assign(out, {err: 'Pick the day.'});
+    const v = mode === 'set' ? parseSigned(raw) : parseAmount(raw);
+    if (v === null || isNaN(v) || (mode !== 'set' && !(v > 0))) return Object.assign(out, {err: 'Type an amount, like 2500.'});
+    const by = mode === 'add' ? Math.abs(v) : -Math.abs(v);
+    if (sel.key === 'owed') { base = L.owed; nb = r2(mode === 'set' ? v : base + by); amount = r2(nb - base); }
+    else if (sel.key === 'date') { // what you owed at the end of that day, scheduled entries up to it included
+      if (mode === 'set' && B && date < B.date) return Object.assign(out, {err: 'That day is before the baseline (' + fmtDM(B.date) + '). Use + Add or − Take off, or set a new baseline in Card settings.'});
+      base = r2(cardOwedAsOf(L, date) + L.sched.filter(x => x.date <= date).reduce((a, x) => a + (x.pay ? -x.v : x.v), 0));
+      nb = r2(mode === 'set' ? v : base + by); amount = r2(nb - base); }
+    else { st = L.stmts.find(x => x.sd === sel.key) || null; base = st ? st.billed : 0; fold = !!(st && st.own);
+      nb = r2(mode === 'set' ? v : base + by); amount = r2(nb - (st ? st.calc : 0)); }
+    if (Math.abs(nb - base) < 0.005 && !(fold && Math.abs(amount) > 0.005)) return Object.assign(out, {err: 'No change: that is what it is now.', same: true});
+    what = mode === 'set' ? (sel.key === 'owed' ? 'Set owed to ' + rs(nb) + ', was ' + rs(base) : sel.key === 'date' ? 'Set owed on ' + fmtDM(date) + ' to ' + rs(nb) + ', was ' + rs(base) : 'Set bill of ' + fmtDM(sel.key) + ' to ' + rs(nb) + ', was ' + rs(base))
+      : (nb > base ? 'Added ' : 'Taken off ') + rs(Math.abs(nb - base));
+  }
+  const ac = Object.values(X.cm).find(c => c.role === 'cardadj'), note = String(sel.note || '').trim();
+  const t = Math.abs(amount) >= 0.005 ? {id: newId(), date, amount: r2(Math.abs(amount)), cat: ac ? ac.id : 'cardadj', acct: '', card: card.id, member: '', tag: ADJ_TAG, at: now, refund: amount < 0, note: note ? what + ' · ' + note : what} : null;
+  // What you owe now once it is saved: the card worked out again with it (the adjustment category made up if new).
+  const X2 = Object.assign({}, X, {txns: t ? X.txns.concat([t]) : X.txns, cm: ac ? X.cm : Object.assign({}, X.cm, {cardadj: {id: 'cardadj', name: 'Card bill adjustment', type: 'Transfer', role: 'cardadj'}})});
+  const L2 = cardLedger(card, X2), st2 = fold ? L2.stmts.find(x => x.sd === st.sd) : null;
+  let owedAfter = L2.owed;
+  if (st2 && st2.own && (st2.sd <= today || st2.start <= today)) owedAfter = r2(owedAfter - (st2.billed - st2.calc)); // the typed figure goes
+  return Object.assign(out, {t, fold, what, base, nb, step: r2(amount), owedNow: L.owed, owedAfter: r2(owedAfter)});
+}
+// The line under the date or bill: when the change counts and which bill it lands on.
+function cuWhenText(p) {
+  if (!p.date) return '';
+  const L = p.L, B = L.base;
+  return 'Saved dated ' + fmtDate(p.date) + ', on the bill with Stmt Date ' + fmtDM(p.lands) + ' (Pay By ' + fmtDM(dueOf(L.card, p.lands)) + ').'
+    + (p.retro ? ' That is on or before the baseline (' + fmtDM(B.date) + '). It still counts, because you make it after the baseline was set, and changes the baseline’s own bill.' : '')
+    + (p.from ? ' It is after today, so it counts from ' + fmtDM(p.from) + ', not before.' : '');
+}
+function cuPlanText(p, sel) {
+  if (p.err) return p.err; if (p.empty) return '';
+  const L = p.L, sg = v => (v < 0 ? '− ' : '+ ') + rs(Math.abs(v));
+  const head = sel.mode === 'cancel' ? p.what + '. Saved as ' + sg(p.step) + '; the entry itself and its bank side stay as they are.'
+    : sel.key === 'owed' ? 'Owed ' + rs(p.base) + ' → ' + rs(p.nb) + '.'
+    : sel.key === 'date' ? 'Owed at the end of ' + fmtDM(p.date) + ': ' + rs(p.base) + ' → ' + rs(p.nb) + '.'
+    : 'Bill with Stmt Date ' + fmtDate(sel.key) + ': ' + rs(p.base) + ' → ' + rs(p.nb) + '.';
+  const tot = p.from ? ' Owed now stays ' + rs(p.owedNow) + '; from ' + fmtDM(p.from) + ' it changes by ' + sg(p.step) + '.'
+    : sel.key === 'owed' && sel.mode !== 'cancel' ? '' : ' Total owed ' + rs(p.owedNow) + ' → ' + rs(p.owedAfter) + '.';
+  return head + tot + (p.fold ? ' Your typed figure for this bill is replaced by this change.' : '')
+    + (!L.base && sel.mode !== 'cancel' && sel.key !== 'owed' && L.openDate && (L.openB || L.openU) && p.date < L.openDate ? ' This is before your starting figures (' + fmtDM(L.openDate) + '), and adjustments always count, so it is added on top of them.' : '')
+    + ' Spending, budgets and bank balances do not change.';
+}
+// What the sheet shows now, read from its boxes.
+function cuSel() { return {key: CU.key, mode: CU.mode, amt: $('#cuAmt').value, date: $('#cuDate').value, cancel: $('#cuCancel').value, note: $('#cuNote').value}; }
 const cuCard = () => cardList().find(k => k.id === CU.id);
 function cuOpt(B) { return B.list.find(o => o.key === CU.key) || B.list[0]; }
 function openCardUpd(id, tab) {
   const card = cardList().find(k => k.id === id); if (!card) { toast('That card is not in your list', 'bad'); return; }
-  CU.id = id; CU.tab = tab || 'bill'; CU.mode = 'set'; CU.key = 'owed';
-  $('#cuAmt').value = ''; $('#cuNote').value = ''; $('#cuErr').hidden = true; $('#cuRm').hidden = true; $('#cuForm').scrollTop = 0;
+  CU.id = id; CU.tab = tab || 'bill'; CU.mode = 'set'; CU.key = 'owed'; CU.date = todayStr(); CU.cancel = '';
+  $('#cuDate').value = CU.date; $('#cuAmt').value = ''; $('#cuNote').value = ''; $('#cuErr').hidden = true; $('#cuRm').hidden = true; $('#cuForm').scrollTop = 0;
   cuConfFill(card); cuFill(true); $('#cuScrim').hidden = false;
   if (CU.tab === 'bill') setTimeout(() => { const b = $('#cuAmt'); if (b && b.select) b.select(); }, 60);
 }
 function cuFill(fresh) {
   const card = cuCard(); if (!card) { $('#cuScrim').hidden = true; return; }
-  const X = ctx(), B = cuBills(card, X), L = B.L, o = cuOpt(B); CU.key = o.key;
+  const X = ctx(), B = cuBills(card, X), L = B.L, o = cuOpt(B), today = todayStr(); CU.key = o.key;
   $('#cuTitle').textContent = card.name;
-  $('#cuNow').textContent = 'Owed now ' + rs(L.owed) + ' · billed, to pay ' + rs(L.dueNow) + (L.nextSt ? ' · next bill ' + rs(L.nextSt.left) : '');
+  $('#cuNow').textContent = 'Owed now ' + rs(L.owed) + ' · billed, to pay ' + rs(L.dueNow) + (L.nextSt ? ' · next bill ' + rs(L.nextSt.left) : '') + (L.base ? ' · baseline ' + fmtDM(L.base.date) : '');
   document.querySelectorAll('#cuTab .segb').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === CU.tab)));
   $('#cuBillPane').hidden = CU.tab !== 'bill'; $('#cuConfPane').hidden = CU.tab !== 'conf';
   $('#cuGo').textContent = CU.tab === 'bill' ? 'Update card' : 'Save settings';
   document.querySelectorAll('#cuMode .segb').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === CU.mode)));
+  const cancel = CU.mode === 'cancel', onDate = !cancel && o.key === 'date';
+  $('#cuBillW').hidden = cancel; $('#cuAmtW').hidden = cancel; $('#cuDateW').hidden = !onDate; $('#cuCancelW').hidden = !cancel;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test($('#cuDate').value || '')) $('#cuDate').value = CU.date || today;
   const st = L.stmts.find(x => x.sd === o.sd);
-  $('#cuAmtL').textContent = CU.mode === 'set' ? (o.key === 'owed' ? 'What you owe on this card now ₹' : 'What this bill should be ₹') : CU.mode === 'add' ? 'Amount to add ₹' : 'Amount to take off ₹';
-  if (fresh && CU.mode === 'set') $('#cuAmt').value = INR.format(Math.round(o.key === 'owed' ? L.owed : st ? st.billed : 0));
+  $('#cuAmtL').textContent = CU.mode === 'set' ? (o.key === 'owed' ? 'What you owe on this card now ₹' : onDate ? 'What you owed at the end of that day ₹' : 'What this bill should be ₹') : CU.mode === 'add' ? 'Amount to add ₹' : 'Amount to take off ₹';
+  if (fresh && CU.mode === 'set') { const p0 = onDate ? cuPlan(card, X, Object.assign(cuSel(), {amt: '0'})) : null;
+    $('#cuAmt').value = INR.format(Math.round(o.key === 'owed' ? L.owed : onDate ? (p0 && p0.base != null ? p0.base : 0) : st ? st.billed : 0)); }
   paint($('#cuBill'), B.list.map(x => `<option value="${esc(x.key)}"${x.key === CU.key ? ' selected' : ''}>${esc(x.label)}</option>`).join(''));
-  cuPreview(L);
+  const can = cuCancelable(L, X); if (!can.some(x => x.t.id === CU.cancel)) CU.cancel = can.length ? can[0].t.id : '';
+  paint($('#cuCancel'), can.length ? can.map(x => `<option value="${esc(x.t.id)}"${x.t.id === CU.cancel ? ' selected' : ''}>${esc(cuEntryLabel(x, X))}</option>`).join('') : '<option value="">No entry on this card counts now</option>');
+  cuPreview();
+  // Changes on this card: its adjustments (× deletes one; one dated after today can count from today), typed bill
+  // figures, and its baselines (× marks one removed).
   const hist = X.txns.filter(t => t.card === card.id && t.tag === ADJ_TAG).sort(byDateDesc).slice(0, 40);
-  const fixes = L.stmts.filter(s => s.own);
+  const fixes = L.stmts.filter(s => s.own), bases = (state.bases || []).filter(b => b && b.card === card.id).slice().sort((a, b) => (+b.at || 0) - (+a.at || 0)), curB = cardBase(card.id);
   const row = (t1, t2, amt, neg, btn) => `<div class="li adjrow"><div class="l"><div class="t1">${t1}</div><div class="t2">${t2}</div></div><div style="display:flex;gap:10px;align-items:center"><span class="amt num${neg ? ' neg' : ''}">${amt}</span>${btn}</div></div>`;
-  paint($('#cuHist'), hist.length || fixes.length ? `<div class="cu-ht">Changes on this card</div><div class="list adjlist">${fixes.map(s => row('Your figure for this bill', 'Stmt Date ' + fmtDate(s.sd) + ' · worked out ' + rs(s.calc), rs(s.billed), false,
-      `<button class="icon-btn" type="button" data-act="cu-unfix" data-sd="${s.sd}" aria-label="Clear your figure">×</button>`)).join('')}${hist.map(t => row(esc(t.note && t.note !== ADJ_TAG ? t.note : 'Adjustment'),
-      (isCardAdj(t.cat, X.cm) ? fmtDate(t.date) + ' · bill of ' + fmtDM(stmtFor(t.date, L.S)) + (isSched(t) ? ' · scheduled' : '') : 'counts in ' + cycleLabel(cycleKeyOf(t.date)) + ' · ' + fmtDM(t.date)) + (t.at > 1000 ? ' · made ' + fmtDM(new Date(t.at).toISOString().slice(0, 10)) : ''),
-      (t.refund ? '− ' : '+ ') + rs(t.amount), t.refund, `<button class="icon-btn" type="button" data-act="cu-del" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}" aria-label="Delete adjustment">×</button>`)).join('')}</div>` : '');
+  const where = t => { if (L.inside.includes(t)) return 'inside the baseline'; const c = L.charges.find(x => x.t === t); return 'bill of ' + fmtDM(c ? c.sd : stmtFor(t.date, L.S)) + (c && c.retro ? ' (made after the baseline)' : ''); };
+  const items = [].concat(
+    bases.map(b => row(esc('Baseline: ' + rs(b.owed) + ' owed on ' + fmtDate(b.date)), esc([b === curB ? 'in use' : b.removed ? 'removed' : 'earlier', +b.at ? 'set ' + fmtDM(ymd(new Date(+b.at))) : '', b.note || ''].filter(Boolean).join(' · ')), rs(b.owed), false,
+      b.removed || isEntry() ? '' : `<button class="icon-btn" type="button" data-act="cu-basedel" data-id="${esc(b.id)}" aria-label="Remove this baseline">×</button>`)),
+    fixes.map(s => row('Your figure for this bill', 'Stmt Date ' + fmtDate(s.sd) + ' · worked out ' + rs(s.calc), rs(s.billed), false,
+      `<button class="icon-btn" type="button" data-act="cu-unfix" data-sd="${s.sd}" aria-label="Clear your figure">×</button>`)),
+    hist.map(t => row(esc(t.note && t.note !== ADJ_TAG ? t.note : 'Adjustment'),
+      (isCardAdj(t.cat, X.cm) ? fmtDate(t.date) + ' · ' + where(t) + (isSched(t) ? ' · counts from ' + fmtDM(t.date) : '') : 'counts in ' + cycleLabel(cycleKeyOf(t.date)) + ' · ' + fmtDM(t.date)) + (t.at > 1000 ? ' · made ' + fmtDM(new Date(t.at).toISOString().slice(0, 10)) : ''),
+      (t.refund ? '− ' : '+ ') + rs(t.amount), t.refund, (isCardAdj(t.cat, X.cm) && t.date > today ? `<button class="btn ghost sm" type="button" data-act="cu-now" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}">Count from today</button>` : '')
+        + `<button class="icon-btn" type="button" data-act="cu-del" data-id="${esc(t.id)}" data-doc="${esc(t._doc)}" aria-label="Delete adjustment">×</button>`)));
+  paint($('#cuHist'), items.length ? `<div class="cu-ht">Changes on this card</div><div class="list adjlist">${items.join('')}</div>` : '');
 }
-function cuPreview(L) {
-  const card = cuCard(); if (!card) return; const X = ctx(); const B = cuBills(card, X); L = B.L; const o = cuOpt(B);
-  const r = cuDiff(L, o), p = $('#cuPrev');
-  if (r === null) { p.textContent = ''; return; }
-  if (Number.isNaN(r)) { p.textContent = 'Type an amount, like 2500.'; return; }
-  const ch = r2(r.nb - r.base);
-  if (Math.abs(ch) < 0.005 && !(r.fold && Math.abs(r.d) > 0.005)) { p.textContent = 'No change: that is what it is now.'; return; }
-  p.textContent = (o.key === 'owed' ? 'Owed ' + rs(r.base) + ' → ' + rs(r.nb) + ' (on the bill with Stmt Date ' + fmtDM(o.sd) + ').'
-      : 'Bill with Stmt Date ' + fmtDate(o.sd) + ': ' + rs(r.base) + ' → ' + rs(r.nb) + '. Total owed ' + rs(L.owed) + ' → ' + rs(L.owed + ch) + '.')
-    + (r.fold ? ' Your typed figure for this bill is replaced by this change.' : '')
-    + (o.key !== 'owed' && L.openDate && (L.openB || L.openU) && o.sd < L.openDate ? ' This bill is before your starting figures (' + fmtDM(L.openDate) + '), so it is added on top of them.' : '')
-    + ' Spending and budgets do not change.';
+function cuPreview() {
+  const card = cuCard(); if (!card) return;
+  const sel = cuSel(), p = cuPlan(card, ctx(), sel);
+  $('#cuWhen').textContent = cuWhenText(p); $('#cuPrev').textContent = cuPlanText(p, sel);
 }
 // Card settings (moved here from Setup): the card's own fields in config.cards.
 const cuDays = (v, blank) => (blank ? `<option value=""${+v ? '' : ' selected'}>${blank}</option>` : '') + Array.from({length: 31}, (_, n) => `<option value="${n + 1}"${+v === n + 1 ? ' selected' : ''}>${ordinal(n + 1)}</option>`).join('');
@@ -6181,6 +6260,10 @@ function cuConfRead() {
 }
 function cuConfPv() { const card = cuCard(); if (card) $('#cuConfPv').textContent = cardOpenPreview(Object.assign({}, card, cuConfRead())); }
 document.addEventListener('input', ev => { if (!ev.target || !ev.target.closest) return; if (ev.target.id === 'cuAmt') cuPreview(); else if (ev.target.closest('#cuConfPane')) cuConfPv(); });
+// A new day for "What you owed on a day you pick": Set to starts again from what you owed then. A new entry to cancel out.
+['input', 'change'].forEach(ty => document.addEventListener(ty, ev => { const el = ev.target; if (!el) return;
+  if (el.id === 'cuDate' && /^\d{4}-\d{2}-\d{2}$/.test(el.value) && el.value !== CU.date) { CU.date = el.value; cuFill(CU.mode === 'set'); }
+  else if (el.id === 'cuCancel' && el.value !== CU.cancel) { CU.cancel = el.value; cuPreview(); } }));
 document.addEventListener('change', ev => { if (ev.target && ev.target.closest && ev.target.closest('#cuConfPane')) cuConfPv(); });
 /* Removing a card (P1.7): never while it still owes ₹1 or more, is ₹1 or more in credit, or has entries dated after today,
    or that money would vanish from every screen. Offered instead: set what you owe to zero (a card adjustment, like any
@@ -6242,6 +6325,9 @@ document.addEventListener('click', async ev => {
     try { const X0 = ctx(), was = r2(cardLedger(card, X0).owed); await API.delBase(b.dataset.id); const nxt = cardBase(card.id), now = r2(cardLedger(card, ctx()).owed);
       toast('Baseline removed. ' + (nxt ? 'The baseline of ' + fmtDM(nxt.date) + ' is used again' : 'The starting figures are used again') + '. Owed now ' + rs(was) + ' → ' + rs(now) + '.', '', 4000); cuFill(false); cuBaseFill(card); }
     catch (e) { toast(writeErr(e), 'bad'); } return; }
+  if (a === 'cu-now') { // an adjustment dated after today (an old "owed now" one dated on a coming Stmt Date): count it from today (Q3)
+    try { const X0 = ctx(), t = X0.txns.find(x => x.id === b.dataset.id); if (!t) return; const t2 = Object.assign({}, t, {date: todayStr()});
+      await API.putTxn(t2, t._doc); impactToast('Counts from today', t, t2, X0); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-unfix') { if (!arm(b, 'cuf' + b.dataset.sd, '✓')) return;
     try { await API.putFix(CU.id, b.dataset.sd, null); toast('Using the worked-out amount for that bill'); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-zero') { const card = cuCard(); if (!card) return; if (!arm(b, 'cuz' + CU.id, 'Tap again to set to zero')) return;
@@ -6270,20 +6356,14 @@ $('#cuForm').addEventListener('submit', async ev => {
     catch (e) { fail(e.message || writeErr(e)); }
     return;
   }
-  const X0 = ctx(), B = cuBills(card, X0), L = B.L, o = cuOpt(B), r = cuDiff(L, o);
-  if (r === null || Number.isNaN(r)) return fail('Type the amount, like 2500.');
-  if (Math.abs(r.nb - r.base) < 0.005 && !(r.fold && Math.abs(r.d) > 0.005)) return fail('No change: that is what it is now.');
-  const note = String($('#cuNote').value || '').trim();
-  const what = CU.mode === 'set' ? (o.key === 'owed' ? 'Set owed to ' + rs(r.nb) : 'Set bill of ' + fmtDM(o.sd) + ' to ' + rs(r.nb)) : (r.nb > r.base ? 'Added ' : 'Taken off ') + rs(Math.abs(r.nb - r.base));
+  const X0 = ctx(), sel = cuSel(), p = cuPlan(card, X0, sel);
+  if (p.empty) return fail(CU.mode === 'cancel' ? 'Pick the entry to cancel out.' : 'Type the amount, like 2500.');
+  if (p.err) return fail(p.err);
   try {
     let t = null;
-    if (Math.abs(r.d) >= 0.005) {
-      const cat = await ensureCardAdjCat();
-      t = {id: newId(), date: cuAdjDate(o, L), amount: Math.abs(r.d), cat: cat.id, acct: '', card: card.id, member: '', tag: ADJ_TAG, at: Date.now(), refund: r.d < 0, note: note ? what + ' · ' + note : what};
-      await API.putTxn(t);
-    }
-    if (r.fold) await API.putFix(card.id, o.sd, null);
-    $('#cuScrim').hidden = true; impactToast('Card updated', null, t, X0);
+    if (p.t) { const cat = await ensureCardAdjCat(); t = Object.assign({}, p.t, {cat: cat.id, at: Date.now()}); await API.putTxn(t); }
+    if (p.fold) await API.putFix(card.id, CU.key, null);
+    $('#cuScrim').hidden = true; impactToast(p.from ? 'Card updated · counts from ' + fmtDM(p.from) : 'Card updated', null, t, X0);
   } catch (e) { return fail(e.message || writeErr(e)); }
 });
 
