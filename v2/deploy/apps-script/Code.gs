@@ -125,6 +125,13 @@ var BudgetV2 = (() => {
     }
   }
 
+  // src/apps-script/vault-read.ts
+  function vaultRowsToCsv(rows) {
+    requireValid(rows.length > 0 && rows[0]?.length === 3 && rows[0]?.[0] === "ID" && rows[0]?.[1] === "Encrypted data" && rows[0]?.[2] === "Saved at", "invalid-vault-headers");
+    requireValid(rows.every((row2) => row2.length === 3 && row2.every((v) => typeof v === "string")), "invalid-vault-rows");
+    return rows.map((row2) => row2.map((value) => '"' + value.replace(/"/g, '""') + '"').join(",")).join("\r\n");
+  }
+
   // src/domain/ledger.ts
   function accountIndex(input) {
     const result = /* @__PURE__ */ new Map();
@@ -1166,10 +1173,17 @@ var BudgetV2 = (() => {
 
   // src/apps-script/protocol.ts
   function parseApiRequest(input) {
+    const envelope = record(input), password = envelope.password;
+    requireValid(typeof password === "string" && password.length > 0, "password-required");
+    const { password: _password, ...body } = envelope;
+    return { ...parseAction(body), password };
+  }
+  function parseAction(input) {
     const v = record(input);
     requireValid(typeof v.action === "string", "invalid-action");
     switch (v.action) {
       case "health":
+      case "vaultRead":
         keys(v, ["action"]);
         return { action: v.action };
       case "commit":
@@ -1203,7 +1217,7 @@ var BudgetV2 = (() => {
   ]);
   var TABS = ["Accounts", "Transactions", "Ledger", "ChangeLog", "Operations", "Config", "FinancialConfig"];
   var ACTOR = "owner";
-  var PUBLIC_SYNTHETIC_FLAG = "BUDGET_V2_PUBLIC_SYNTHETIC";
+  var PASSWORD_PROPERTY = "BUDGET_V2_STAGING_PASSWORD";
   var props = () => PropertiesService.getScriptProperties();
   var hex = (a) => a.map((n) => (n < 0 ? n + 256 : n).toString(16).padStart(2, "0")).join("");
   var sha256 = (s) => hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
@@ -1261,7 +1275,7 @@ var BudgetV2 = (() => {
   }
   function statusPayload() {
     const c = runtimeConfig(), state = readState(createHost()), p = props();
-    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true, accessMode: p.getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled" ? "anonymous-synthetic" : "disabled" };
+    return { ok: true, environment: c.environment, schema: p.getProperty("BUDGET_V2_SCHEMA"), timeZone: p.getProperty("BUDGET_V2_TIME_ZONE"), accountCount: state.accounts.size, journalRevisions: state.history.length, configurationRevisions: state.configuration?.history.length ?? 0, journalCursor: state.nextSeq - 1, configurationCursor: (state.configuration?.nextSeq ?? 1) - 1, configured: true, accessMode: passwordConfigured() ? "password-staging" : "disabled" };
   }
   function setupBudgetV2Staging() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1311,8 +1325,17 @@ var BudgetV2 = (() => {
   function getStagingStatus() {
     return statusPayload();
   }
-  function requirePublicSynthetic() {
-    requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG) === "enabled", "synthetic-access-disabled");
+  function passwordConfigured() {
+    const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
+    return typeof secret === "string" && secret.length > 0;
+  }
+  function requireStagingPassword(password) {
+    const p = props(), secret = p.getProperty(PASSWORD_PROPERTY);
+    requireValid(typeof secret === "string" && secret.length > 0, "password-not-configured");
+    const expected = sha256(secret), actual = sha256(password);
+    let diff = 0;
+    for (let i = 0; i < 64; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
+    requireValid(diff === 0, "incorrect-password");
     runtimeConfig();
   }
   function writer(host) {
@@ -1321,10 +1344,23 @@ var BudgetV2 = (() => {
   function configWriter(host) {
     return new ConfigWriter(host, (a) => a === ACTOR, () => today());
   }
+  function readVaultSheet() {
+    const config = runtimeConfig();
+    const id = props().getProperty("BUDGET_V2_VAULT_WORKBOOK_ID") || config.workbookId;
+    requireValid(/^[A-Za-z0-9_-]{20,}$/.test(id) && !FORBIDDEN_HASHES.has(sha256(id)) && !config.forbiddenIds.includes(id), "wrong-vault-workbook");
+    const result = Sheets.Spreadsheets.get(id, { ranges: ["'Vault'!A:C"], includeGridData: true, fields: "spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))" });
+    requireValid(result.spreadsheetId === id && result.sheets?.length === 1 && result.sheets[0]?.properties?.title === "Vault" && result.sheets[0]?.data?.length === 1, "missing-vault-tab");
+    const data = result.sheets[0].data[0];
+    requireValid((data.startRow ?? 0) === 0 && (data.startColumn ?? 0) === 0, "wrong-vault-range");
+    const rows = (data.rowData ?? []).map((row2) => Array.from({ length: 3 }, (_, i) => row2.values?.[i]?.formattedValue ?? ""));
+    while (rows.length && rows[rows.length - 1].every((v) => v === "")) rows.pop();
+    return vaultRowsToCsv(rows);
+  }
   function dispatch(req) {
-    requirePublicSynthetic();
+    requireStagingPassword(req.password);
     const actor = ACTOR;
     if (req.action === "health") return statusPayload();
+    if (req.action === "vaultRead") return { ok: true, result: readVaultSheet() };
     const host = createHost();
     switch (req.action) {
       case "commit":

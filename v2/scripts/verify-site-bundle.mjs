@@ -1,8 +1,12 @@
 import {readFileSync,statSync} from 'node:fs';
 const html=readFileSync('dist-site/index.html','utf8'),js=readFileSync('dist-site/app.js','utf8'),css=readFileSync('dist-site/styles.css','utf8'),manifest=JSON.parse(readFileSync('dist-site/manifest.webmanifest','utf8'));
 for(const name of ['styles.css','app.js','manifest.webmanifest','sw.js'])if(!html.includes(name))throw new Error('missing site asset reference: '+name);
-for(const token of ['budget.v2.endpoint','SYNTHETIC STAGING','SYNTHETIC PREVIEW','Read-only prototype','transaction-search','Billed outstanding','Unbudgeted category','journal','configuration'])if(!js.includes(token))throw new Error('missing app capability marker: '+token);
+for(const token of ['budget.v2.endpoint','SYNTHETIC STAGING','SYNTHETIC PREVIEW','Read-only prototype','transaction-search','Billed outstanding','Outside the plan','Allocation unknown','finance-setup-dialog','journal','configuration'])if(!js.includes(token))throw new Error('missing app capability marker: '+token);
 if(!css.includes('.mobile-nav')||!css.includes('@media(max-width:720px)')||!css.includes('.transaction-toolbar')||!css.includes('.preview-banner'))throw new Error('mobile or preview layout missing');
 if(manifest.scope!=='./'||manifest.start_url!=='./'||manifest.display!=='standalone')throw new Error('invalid PWA manifest');
 if(statSync('dist-site/app.js').size<20000)throw new Error('app bundle unexpectedly small');
+const financeCSS=readFileSync('dist-site/finance-v1.css','utf8');if(!html.includes('finance-v1.css')||!financeCSS.includes('.ovb-grid')||!financeCSS.includes('.cbh')||!financeCSS.includes('@media (min-width:1024px)'))throw new Error('Finance design system or breakpoint missing');
+const vaultHtml=readFileSync('dist-site/vault.html','utf8'),vaultJs=readFileSync('dist-site/vault.js','utf8');
+if(!vaultHtml.includes("connect-src 'none'")||!vaultHtml.includes("form-action 'none'")||!vaultHtml.includes('vault.js')||!js.includes('vault.html'))throw new Error('vault isolation or navigation missing');
+if(/\b(?:localStorage|sessionStorage|indexedDB|XMLHttpRequest|fetch)\b/.test(vaultJs))throw new Error('vault must not use browser persistence or network transport');
 process.stdout.write(JSON.stringify({ok:true,appBytes:statSync('dist-site/app.js').size,cssBytes:statSync('dist-site/styles.css').size,pwa:true})+'\n');

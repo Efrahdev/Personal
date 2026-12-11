@@ -1,3 +1,4 @@
+import {vaultRowsToCsv} from './vault-read.js';
 import {appsScriptHost,type ScriptServices} from '../infrastructure/apps-script-host.js';
 import {DurableWriter,recoverFence,type DurableHost} from '../infrastructure/durable-writer.js';
 import {ConfigWriter} from '../infrastructure/config-writer.js';
@@ -31,7 +32,7 @@ const FORBIDDEN_HASHES=new Set([
 ]);
 const TABS=['Accounts','Transactions','Ledger','ChangeLog','Operations','Config','FinancialConfig'] as const;
 const ACTOR='owner'; // Stable internal staging actor; not an authenticated identity.
-const PUBLIC_SYNTHETIC_FLAG='BUDGET_V2_PUBLIC_SYNTHETIC';
+const PASSWORD_PROPERTY='BUDGET_V2_STAGING_PASSWORD';
 const props=()=>PropertiesService.getScriptProperties();
 const hex=(a:number[])=>a.map(n=>(n<0?n+256:n).toString(16).padStart(2,'0')).join('');
 const sha256=(s:string)=>hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8));
@@ -66,7 +67,7 @@ function snapshot(host:DurableHost,journalCursor:number,configCursor:number,limi
 }
 function statusPayload(){
  const c=runtimeConfig(),state=readState(createHost()),p=props();
- return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true,accessMode:p.getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled'?'anonymous-synthetic':'disabled'};
+ return {ok:true,environment:c.environment,schema:p.getProperty('BUDGET_V2_SCHEMA'),timeZone:p.getProperty('BUDGET_V2_TIME_ZONE'),accountCount:state.accounts.size,journalRevisions:state.history.length,configurationRevisions:state.configuration?.history.length??0,journalCursor:state.nextSeq-1,configurationCursor:(state.configuration?.nextSeq??1)-1,configured:true,accessMode:passwordConfigured()?'password-staging':'disabled'};
 }
 
 /** Run once from the Apps Script editor opened from the synthetic staging workbook. */
@@ -104,17 +105,40 @@ export function setupBudgetV2Staging(){
 }
 export function getStagingStatus(){return statusPayload();}
 
-/** Deployment safety switch, not a caller credential. Never enable for real financial data. */
-function requirePublicSynthetic(){
- requireValid(props().getProperty(PUBLIC_SYNTHETIC_FLAG)==='enabled','synthetic-access-disabled');
- runtimeConfig(); // Recheck the existing workbook pin, schema and known forbidden hashes before dispatch.
+/** Password is held in owner-controlled Script Properties, not in public source or URLs. */
+function passwordConfigured(){
+ const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
+ return typeof secret==='string'&&secret.length>0;
+}
+function requireStagingPassword(password:string){
+ const p=props(),secret=p.getProperty(PASSWORD_PROPERTY);
+ requireValid(typeof secret==='string'&&secret.length>0,'password-not-configured');
+ // Compare fixed-size digests without early exit. Never log credentials.
+ const expected=sha256(secret),actual=sha256(password);
+ let diff=0;for(let i=0;i<64;i++)diff|=expected.charCodeAt(i)^actual.charCodeAt(i);
+ requireValid(diff===0,'incorrect-password');
+ runtimeConfig();
 }
 function writer(host:DurableHost){return new DurableWriter(host,a=>a===ACTOR,a=>a===ACTOR);}
 function configWriter(host:DurableHost){return new ConfigWriter(host,a=>a===ACTOR,()=>today());}
+/** Existing Budget connection; the Vault sheet is read only, independently of financial journal state. */
+function readVaultSheet():string{
+ const config=runtimeConfig();
+ const id=props().getProperty('BUDGET_V2_VAULT_WORKBOOK_ID')||config.workbookId;
+ requireValid(/^[A-Za-z0-9_-]{20,}$/.test(id)&&!FORBIDDEN_HASHES.has(sha256(id))&&!config.forbiddenIds.includes(id),'wrong-vault-workbook');
+ const result=Sheets.Spreadsheets.get(id,{ranges:["'Vault'!A:C"],includeGridData:true,fields:'spreadsheetId,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))'}) as {spreadsheetId?:string;sheets?:{properties?:{title?:string};data?:{startRow?:number;startColumn?:number;rowData?:{values?:{formattedValue?:string}[]}[]}[]}[]};
+ requireValid(result.spreadsheetId===id&&result.sheets?.length===1&&result.sheets[0]?.properties?.title==='Vault'&&result.sheets[0]?.data?.length===1,'missing-vault-tab');
+ const data=result.sheets[0]!.data![0]!;
+ requireValid((data.startRow??0)===0&&(data.startColumn??0)===0,'wrong-vault-range');
+ const rows=(data.rowData??[]).map(row=>Array.from({length:3},(_,i)=>row.values?.[i]?.formattedValue??''));
+ while(rows.length&&rows[rows.length-1]!.every(v=>v===''))rows.pop();
+ return vaultRowsToCsv(rows);
+}
 function dispatch(req:ApiRequest):unknown{
- requirePublicSynthetic();
+ requireStagingPassword(req.password);
  const actor=ACTOR;
  if(req.action==='health')return statusPayload();
+ if(req.action==='vaultRead')return {ok:true,result:readVaultSheet()};
  const host=createHost();
  switch(req.action){
   case 'commit':return {ok:true,result:writer(host).commit(actor,req.command)};

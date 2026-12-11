@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Budget V2 — Vault</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+<script defer src="./vault.js"></script>
+</head>
+<body class="vault-page"><main class="vault-dashboard" id="vault-app">
+<aside class="vault-sidebar">
+<a href="./index.html" class="vault-brand" data-budget-view="overview"><span class="vault-brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16l6-6 5 4 7-9 M16 5h5v5"/></svg></span><span>Budget <b>Tracker</b></span></a>
+<nav class="vault-nav" aria-label="Budget navigation"><a class="vault-nav-item" data-budget-view="transactions" href="./index.html?view=transactions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2z M8 7h8 M8 11h8 M8 15h5"/></svg><span>Entries</span></a>
+<a class="vault-nav-item is-active" href="#vault-workspace" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11 M9 13v-2a3 3 0 0 1 6 0v2 M8 13h8v5H8z"/></svg><span>Vault</span></a>
+<a id="vault-back" class="vault-nav-item" data-budget-view="overview" href="./index.html?view=overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l9-7 9 7 M5 9v12h5v-7h4v7h5V9"/></svg><span>Overview</span></a>
+<a class="vault-nav-item" data-budget-view="wealth" href="./index.html?view=wealth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3a9 9 0 1 0 10 10H11z M14 3v7h7a8 8 0 0 0-7-7"/></svg><span>Wealth</span></a>
+<a class="vault-nav-item" data-budget-view="cards" href="./index.html?view=cards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z M3 10h18 M6 15h4"/></svg><span>Card bills</span></a>
+<span class="vault-nav-item is-unavailable" aria-disabled="true" title="Not available in this V2 release"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z M15 3v5h4 M8 12h8 M8 16h6"/></svg><span>Notes</span></span>
+<span class="vault-nav-item is-unavailable" aria-disabled="true" title="Not available in this V2 release"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4c4 0 6 1 9 3 3-2 5-3 9-3v15c-4 0-6 1-9 3-3-2-5-3-9-3z M12 7v15"/></svg><span>Reader</span></span>
+<span class="vault-nav-item is-unavailable" aria-disabled="true" title="Not available in this V2 release"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18H5z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M8 17c0-5 8-5 8 0"/></svg><span>Contacts</span></span>
+<span class="vault-nav-item is-unavailable" aria-disabled="true" title="Not available in this V2 release"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18 M5 18v-5h3v5 M11 18V5h3v13 M17 18v-9h3v9"/></svg><span>Trend</span></span>
+<span class="vault-nav-item is-unavailable" aria-disabled="true" title="Not available in this V2 release"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/></svg><span>Discretionary</span></span>
+<a class="vault-nav-item" data-budget-view="setup" href="./index.html?view=setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18 M3 12h18 M3 18h18 M8 3v6 M15 9v6 M7 15v6"/></svg><span>Setup</span></a></nav>
+<div class="vault-sync"><i></i><span id="vault-sync-label">Not connected</span></div>
+<div class="vault-sidebar-bottom"><button type="button" id="vault-font" aria-label="Toggle larger text">Aa</button><button type="button" id="vault-theme" aria-label="Toggle dark appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11"/></svg></button></div>
+</aside>
+<div class="vault-content">
+<section id="vault-import" class="panel vault-import">
+<h2>Vault</h2><p>Records are read directly from Google Sheets.</p>
+<div id="vault-passphrase" hidden><label>Original record passphrase<input id="vault-password" type="password" autocomplete="off"></label><button id="vault-unlock" type="button" class="primary">Open existing records</button></div>
+<button id="vault-reopen" type="button" class="primary" hidden>Retry</button>
+<p id="vault-status" role="status" aria-live="polite"></p>
+</section>
+<section id="vault-workspace" hidden>
+<header class="vault-hero">
+<div class="vault-hero-heading"><span class="vault-hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11 M9 12l2 2 4-5"/></svg></span><div><h1>Your vault</h1><p id="vault-mode">Stored in your private Google Sheet</p></div></div>
+<div class="vault-stats"><div><strong id="vault-stat-cards">0</strong><span>cards</span></div><div><strong id="vault-stat-banks">0</strong><span>accounts</span></div><div><strong id="vault-stat-personal">0</strong><span>personal</span></div></div>
+</header>
+<span id="vault-count" class="vault-sr-only" aria-live="polite"></span>
+<div id="vault-groups"></div>
+<div class="vault-tools"><label>Search Vault<input id="vault-search" type="search" autocomplete="off" placeholder="Search by item name"></label><button id="vault-lock" type="button" class="secondary">Lock Vault</button></div>
+</section>
+<noscript>JavaScript is required to open Vault.</noscript>
+</div></main></body></html>
