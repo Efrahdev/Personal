@@ -54,8 +54,8 @@ var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, 
 var CHUNK = 40000; // characters per Config cell
 /* P3.1: this file's version. Every reply carries it as gs (out()), so the app knows when the pasted script is older than
    it needs and says "paste the new Code.gs". Raise it whenever the app needs something new from the script:
-   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors · 3 remitem / remitemdel. */
-var GS_VERSION = 3;
+   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors · 3 remitem / remitemdel · 4 balset. */
+var GS_VERSION = 4;
 // The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
@@ -690,6 +690,28 @@ function putBalance(ss, date, values, cfg) {
     sh.getRange(start, 1, data.length, 4).setValues(data);
   }
 }
+/* P3.3: balset {date, values, del} changes only the accounts it names on that date: each value updates that account's row
+   (or adds one), each id in del loses its row, and every other account recorded that day stays. So two phones recording
+   different accounts on the same day no longer wipe each other. The old bal op (the whole date) stays for older apps. */
+function setBalances(ss, date, values, del, cfg) {
+  var sh = ss.getSheetByName('Balances'), M = maps(cfg), r = rows(sh), want = {}, drop = {}, seen = {}, kill = [];
+  Object.keys(values || {}).forEach(function (id) { var v = values[id]; if (v !== null && v !== '' && typeof v !== 'boolean' && isFinite(+v)) want[String(id)] = +v; });
+  (Array.isArray(del) ? del : []).forEach(function (id) { if (!(String(id) in want)) drop[String(id)] = 1; });
+  for (var i = 0; i < r.length; i++) {
+    if (dstr(r[i][0]) !== date) continue;
+    var id = String(r[i][1]);
+    if (drop[id] || (want.hasOwnProperty(id) && seen[id])) { kill.push(i + 2); continue; } // removed, or a second row for one account
+    if (want.hasOwnProperty(id)) { seen[id] = 1; sh.getRange(i + 2, 3, 1, 2).setValues([[M.acct[id] ? M.acct[id].name : txt(r[i][2]), want[id]]]); }
+  }
+  for (var k = kill.length - 1; k >= 0; k--) sh.deleteRow(kill[k]);
+  var data = Object.keys(want).filter(function (id) { return !seen[id]; }).map(function (id) { return [date, id, M.acct[id] ? M.acct[id].name : '', want[id]]; });
+  if (data.length) {
+    var start = sh.getLastRow() + 1;
+    sh.getRange(start, 1, data.length, 3).setNumberFormat('@');
+    sh.getRange(start, 4, data.length, 1).setNumberFormat('#,##0.00');
+    sh.getRange(start, 1, data.length, 4).setValues(data);
+  }
+}
 function readBalances(ss) {
   var b = {};
   rows(ss.getSheetByName('Balances')).forEach(function (row) {
@@ -761,6 +783,7 @@ function applyOp(ss, op) {
     case 'txn': putTxn(ss, op.txn, cfg); break;
     case 'deltxn': deleteRowsWhere(ss.getSheetByName('Entries'), function (row) { return String(row[0]) === String(op.id); }); break;
     case 'bal': if (dstr(op.date)) putBalance(ss, dstr(op.date), op.values, cfg); break;
+    case 'balset': if (dstr(op.date)) setBalances(ss, dstr(op.date), op.values, op.del, cfg); break;
     case 'delbal': deleteRowsWhere(ss.getSheetByName('Balances'), function (row) { return dstr(row[0]) === op.date; }); break;
     case 'fix': putFix(ss, op.card, op.sd, op.v, cfg); break;
   }

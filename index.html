@@ -2735,7 +2735,7 @@ function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : '
 /* P3.1: the sheet's script says its version in every reply (gs; an older Code.gs sends none, which counts as 0). The app
    needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
    every script understands (gsHas). Sync.gs is -1 until the first reply. */
-const GS_NEED = 3;
+const GS_NEED = 4;
 const gsHas = v => Sync.gs >= v;
 const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
@@ -2888,6 +2888,7 @@ function applyLocal(op) {
   else if (op.t === 'deltxn') dropTxn(op.id);
   else if (op.t === 'bal') state.balances[op.date] = {date: op.date, values: clone(op.values)};
   else if (op.t === 'delbal') delete state.balances[op.date];
+  else if (op.t === 'balset') { const b = state.balances[op.date] || (state.balances[op.date] = {date: op.date, values: {}}); b.values = b.values || {}; Object.assign(b.values, clone(op.values || {})); (op.del || []).forEach(id => { if (!(op.values && id in op.values)) delete b.values[id]; }); }
   else if (op.t === 'remput') { const R = remState(); if (Array.isArray(op.items)) R.items = clone(op.items); if (Array.isArray(op.auto)) R.auto = clone(op.auto); }
   else if (op.t === 'remst') { const R = remState(); if (op.v) R.st[op.key] = clone(op.v); else delete R.st[op.key]; }
   else if (op.t === 'remitem') { const R = remState(); if (op.item && op.item.id) { const i = R.items.findIndex(x => x && x.id === op.item.id); if (i >= 0) R.items[i] = clone(op.item); else R.items.push(clone(op.item)); } }
@@ -3038,7 +3039,8 @@ function queue(op) { applyLocal(op); Sync.outbox.push(op); saveCache(); render()
    (an older Code.gs pasted after the change was queued). Old ways that come out the same are sent once. */
 const NEW_OPS = {
   remitem: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})},
-  remitemdel: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})}
+  remitemdel: {gs: 3, old: () => ({t: 'remput', items: clone(remState().items)})},
+  balset: {gs: 4, old: o => ({t: 'bal', date: o.date, values: clone(((state.balances || {})[o.date] || {}).values || {})})} // the whole date, merged on this phone
 };
 const oldWay = o => { const k = o && NEW_OPS[o.t]; return k && !gsHas(k.gs) ? k.old(o) : null; };
 function wireOps(sent) {
@@ -3054,6 +3056,7 @@ const API = {
   async putTxn(t) { queue({t: 'txn', txn: txnBody(t)}); },
   async delTxn(id) { queue({t: 'deltxn', id}); },
   async putBalance(date, values) { queue({t: 'bal', date, values: clone(values)}); },
+  async setBalances(date, values, del) { queue({t: 'balset', date, values: clone(values), del: (del || []).slice()}); }, // P3.3: only these accounts
   async delBalance(date) { queue({t: 'delbal', date}); },
   async putFix(card, sd, v) { queue({t: 'fix', card, sd, v}); },
   async putBase(b) { queue({t: 'cbase', base: clone(b)}); },
@@ -7725,13 +7728,14 @@ async function saveBalances() {
     if (isNaN(v)) bad = inp.getAttribute('aria-label'); else values[inp.dataset.id] = owedVal(state.config.accounts.find(a => a.id === inp.dataset.id), v); });
   if (bad) { err.textContent = bad + ' is not a number.'; err.hidden = false; return; }
   if (!Object.keys(values).length) { err.textContent = 'Nothing to save yet: change a figure first.'; err.hidden = false; return; }
-  const merged = Object.assign({}, ((state.balances || {})[date] || {}).values || {}, values);
   // Today's figures carry the moment they were typed, so entries made later today still move them.
-  // A figure for an earlier day stands for the end of that day.
-  const now = Date.now();
-  Object.keys(values).forEach(id => { if (today) merged[TIME_KEY + id] = now; else delete merged[TIME_KEY + id]; });
-  try { await API.putBalance(date, merged); } catch (e) { err.textContent = writeErr(e); err.hidden = false; return; }
-  $('#balScrim').hidden = true; toast(Object.keys(values).length === 1 ? 'Balance updated' : 'Balances saved');
+  // A figure for an earlier day stands for the end of that day (any moment kept for it goes).
+  // P3.3: only the boxes you changed go to the sheet (balset); figures other phones recorded that day stay. An older
+  // script gets the whole date, merged on this phone, as before (NEW_OPS.balset).
+  const now = Date.now(), del = [], count = Object.keys(values).length;
+  Object.keys(values).forEach(id => { if (today) values[TIME_KEY + id] = now; else del.push(TIME_KEY + id); });
+  try { await API.setBalances(date, values, del); } catch (e) { err.textContent = writeErr(e); err.hidden = false; return; }
+  $('#balScrim').hidden = true; toast(count === 1 ? 'Balance updated' : 'Balances saved');
 }
 
 /* ---------- backup ---------- */
