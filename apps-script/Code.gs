@@ -967,6 +967,8 @@ function contactsSync(c, user) {
   if (!contactsId()) return {ok: false, error: 'contacts_off'}; // Step 0: no CONTACTS_SHEET_ID (or a test copy given the live one)
   var b = ctSheets(ctBook()), sh = b.sh, meta = b.meta;
   var cursor = Number(c.cursor) || 0;
+  // At most 3000 changes per request. `took` in the reply says how many were read, so the page marks only those as
+  // sent and sends the rest next (it sends 500 at a time). Nothing is cut without the page knowing.
   var changes = Array.isArray(c.changes) ? c.changes.slice(0, 3000) : [];
   var rev = Number(meta.getRange('B1').getValue()) || 0;
   // Tag library: the tags people created (even ones on no contact yet) and their order. The newest copy wins.
@@ -978,7 +980,7 @@ function contactsSync(c, user) {
     meta.getRange('B2').setValue(JSON.stringify(tagLib));
   }
   // Nothing to send and nothing new since this phone's cursor: a tiny reply.
-  if (!changes.length && cursor > 0 && cursor >= rev) return {ok: true, contacts: {cursor: rev, changes: [], tagLib: tagLib}, me: user};
+  if (!changes.length && cursor > 0 && cursor >= rev) return {ok: true, contacts: {cursor: rev, changes: [], tagLib: tagLib, took: 0}, me: user};
 
   var width = CT_HEAD.length, last = sh.getLastRow();
   var values = last > 1 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
@@ -1020,7 +1022,7 @@ function contactsSync(c, user) {
     if (!row[CT.ID] || seen[row[CT.ID]]) return;
     if ((Number(row[CT.Rev]) || 0) > cursor || rejected[i]) { out.push(ctFrom(row)); seen[row[CT.ID]] = true; }
   });
-  return {ok: true, contacts: {cursor: rev, changes: out, tagLib: tagLib, full: cursor === 0}, me: user};
+  return {ok: true, contacts: {cursor: rev, changes: out, tagLib: tagLib, full: cursor === 0, took: changes.length}, me: user};
 }
 // One contact -> one row. Phones and emails are one per line as "Label: value"; tags are comma separated.
 function ctRow(c, rev) {

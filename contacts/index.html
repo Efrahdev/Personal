@@ -1249,6 +1249,10 @@ async function post(payload,url,timeout=30000){
   }catch(e){if(e.name==='AbortError')throw Error('Google took too long to answer. Will retry.');throw e}
   finally{clearTimeout(t)}
 }
+// Changes go up SYNC_BATCH at a time, round after round, until none are left. Only the changes the sheet says it took
+// are marked sent. A full sync (cursor 0) rides on the last round, and removes contacts the sheet no longer has only
+// when nothing is left to send from this phone.
+const SYNC_BATCH=500,SYNC_ROUNDS=40;
 async function sync({full=false}={}){
   if(cfg.locked)return;
   if(syncing){again=true;return}
@@ -1256,35 +1260,45 @@ async function sync({full=false}={}){
   syncing=true;setStatus('syncing');
   full=full||!cfg.cursor||Date.now()-cfg.lastFull>6*3600e3;
   try{
-    const dirty=[...all.values()].filter(c=>c.dirty);
-    const sent=new Map(dirty.map(c=>[c.id,c.updatedAt]));
     const auth=await budgetAuth();
     if(auth===null){syncing=false;await lockdown('signin');return}
     if(!auth){const er=Error('Could not read the budget sign-in on this phone.');throw er}
-    const j=await post({session:auth.session,key:auth.key,contacts:{cursor:full?0:cfg.cursor,changes:dirty.map(wire),tagLib}},auth.url);
-    const changed=[],events=[];
-    for(const[id,u]of sent){const c=all.get(id);if(c&&c.updatedAt===u&&c.dirty){c.dirty=false;changed.push(c)}}
-    const seen=new Set();
-    for(const r of j.changes||[]){
-      const inc=clean({...r,dirty:false});seen.add(inc.id);
-      const loc=all.get(inc.id);
-      if(loc&&loc.dirty&&loc.updatedAt>inc.updatedAt)continue;
-      if(loc&&!loc.dirty&&JSON.stringify(wire(loc))===JSON.stringify(wire(inc)))continue;
-      if(!sent.has(inc.id)){const k=!loc||loc.deleted?(inc.deleted?null:'added'):inc.deleted?'deleted':'edited';if(k)events.push([k,inc,diffLines(loc&&!loc.deleted?loc:null,inc.deleted?null:inc,disp(inc.deleted&&loc?loc:inc))])}
-      all.set(inc.id,inc);changed.push(inc);
+    const events=[];let anyChange=false,rounds=0;
+    for(;;){
+      const dirty=[...all.values()].filter(c=>c.dirty);
+      const batch=dirty.slice(0,SYNC_BATCH);
+      const askFull=full&&dirty.length<=SYNC_BATCH; // this round carries everything still waiting
+      const j=await post({session:auth.session,key:auth.key,contacts:{cursor:askFull?0:cfg.cursor,changes:batch.map(wire),tagLib}},auth.url);
+      const took=Math.max(0,Math.min(batch.length,Number.isFinite(j.took)?j.took:batch.length)); // an older script answers no took and reads up to 3000
+      const sent=new Map(batch.slice(0,took).map(c=>[c.id,c.updatedAt]));
+      const changed=[];
+      for(const[id,u]of sent){const c=all.get(id);if(c&&c.updatedAt===u&&c.dirty){c.dirty=false;changed.push(c)}}
+      const seen=new Set();
+      for(const r of j.changes||[]){
+        const inc=clean({...r,dirty:false});seen.add(inc.id);
+        const loc=all.get(inc.id);
+        if(loc&&loc.dirty&&loc.updatedAt>inc.updatedAt)continue;
+        if(loc&&!loc.dirty&&JSON.stringify(wire(loc))===JSON.stringify(wire(inc)))continue;
+        if(!sent.has(inc.id)){const k=!loc||loc.deleted?(inc.deleted?null:'added'):inc.deleted?'deleted':'edited';if(k)events.push([k,inc,diffLines(loc&&!loc.deleted?loc:null,inc.deleted?null:inc,disp(inc.deleted&&loc?loc:inc))])}
+        all.set(inc.id,inc);changed.push(inc);
+      }
+      const removed=[];
+      if(askFull&&Array.isArray(j.changes)&&!pending()){for(const c of [...all.values()])if(!c.dirty&&!seen.has(c.id)){all.delete(c.id);removed.push(c.id);if(!c.deleted)events.push(['deleted',c,diffLines(c,null,disp(c))])}}
+      if(changed.length)await idb.put(changed);
+      if(removed.length)await idb.del(removed);
+      if(j.tagLib&&Array.isArray(j.tagLib.list)&&(Number(j.tagLib.updatedAt)||0)>tagLib.updatedAt){tagLib={list:tagList(j.tagLib.list,200),updatedAt:Number(j.tagLib.updatedAt)};dataVer++;await idb.set('taglib',tagLib);scheduleRender()}
+      cfg.cursor=j.cursor||0;cfg.lastSync=Date.now();if(askFull)cfg.lastFull=Date.now();
+      await idb.set('sync',cfg);
+      if(changed.length||removed.length)anyChange=true;
+      if(!batch.length||!pending())break;
+      if(!took)throw Error('The sheet took none of the changes. Will retry.');
+      if(++rounds>=SYNC_ROUNDS){again=true;break} // a very long queue: carry on in a fresh sync
     }
-    const removed=[];
-    if(full&&Array.isArray(j.changes)){for(const c of [...all.values()])if(!c.dirty&&!seen.has(c.id)){all.delete(c.id);removed.push(c.id);if(!c.deleted)events.push(['deleted',c,diffLines(c,null,disp(c))])}}
-    if(changed.length)await idb.put(changed);
-    if(removed.length)await idb.del(removed);
-    if(j.tagLib&&Array.isArray(j.tagLib.list)&&(Number(j.tagLib.updatedAt)||0)>tagLib.updatedAt){tagLib={list:tagList(j.tagLib.list,200),updatedAt:Number(j.tagLib.updatedAt)};dataVer++;await idb.set('taglib',tagLib);scheduleRender()}
     if(events.length)dataVer++;
     if(events.length>8)await logAdd('synced',`Received ${events.length} changes from your other phones or the Sheet`,'sync',events.flatMap(e=>e[2]));
     else for(const[k,c,d]of events)await logAdd(k,`${k==='added'?'Added':k==='deleted'?'Deleted':'Edited'} ${disp(c)}`,'sync',d.map(x=>[x[0],x[1],x[2].replace(disp(c)+' · ','')]));
-    cfg.cursor=j.cursor||0;cfg.lastSync=Date.now();if(full)cfg.lastFull=Date.now();
-    await idb.set('sync',cfg);
     failCount=0;setStatus('idle');
-    if(changed.length||removed.length||events.length){dataVer++;scheduleRender()}
+    if(anyChange||events.length){dataVer++;scheduleRender()}
   }catch(e){
     if(AUTH_ERR[e.code]){syncing=false;await lockdown(e.code);return}
     failCount++;
