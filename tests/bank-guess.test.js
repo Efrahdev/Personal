@@ -45,7 +45,8 @@ test('picking the account yourself in Setup is never a guess', () => {
 });
 
 test('the one-time update marks earlier links whose names differ, once', () => {
-  const f = X.load(SRC, ['cnorm', 'nkey', 'budgetSnap', 'migrateConfig'], {clone: v => JSON.parse(JSON.stringify(v)), Date, Object, Math, Array});
+  const f = X.load(SRC, ['cnorm', 'nkey', 'budgetVer', 'budgetSnap', 'sameBudgets', 'budgetHistNext', 'migrateConfig'], {clone: v => JSON.parse(JSON.stringify(v)), Date, Object, Math, Array, String,
+    todayStr: () => '2026-12-11', cycleKeyOf: d => d.slice(0, 7)});
   const cfg = {categories: [], migrations: {roles: 1, budgetHist: 1}, accounts: [acct('a1', 'HDFC Savings Arhaan', {vault: 'v1', vaultName: 'HDFC ARHAAN'}),
     acct('a2', 'SBI Efrah', {vault: 'v2', vaultName: 'SBI EFRAH'}), acct('p', 'X', {pay: true, vault: 'v3'})]};
   const c = f.migrateConfig(cfg);

@@ -3339,11 +3339,15 @@ function budgetVer(hist, key) {
   let pick = list[0] || null; list.forEach(v => { if (String(v.from || '') <= key) pick = v; });
   return pick;
 }
+// This month and later always use the budget Setup shows now (c.budget): a change reaches this month at once, even one
+// that came without a version (an older copy of the app on another phone, or a figure typed into the sheet). Closed
+// months use their version; runMigrations adds the missing version on the Owner's phone, so the month keeps it later.
 function budgetFor(c, key) {
-  const now = +c.budget || 0, v = key && state.config ? budgetVer(state.config.budgetHist, key) : null;
+  const now = +c.budget || 0;
+  if (!key || !state.config || key >= cycleKeyOf(todayStr())) return now;
+  const v = budgetVer(state.config.budgetHist, key);
   if (!v) return now;
-  if (typeof v.b[c.id] === 'number') return v.b[c.id];
-  return key >= cycleKeyOf(todayStr()) ? now : 0; // a category added after that version: no budget in earlier months
+  return typeof v.b[c.id] === 'number' ? v.b[c.id] : 0; // a category added after that version: no budget in earlier months
 }
 const budgetOf = (c, spent, key) => c.unplanned ? 0 : budgetFor(c, key);
 // Every Expense category's budget, as a version stores it.
@@ -6940,6 +6944,9 @@ function migrateConfig(cfg) {
     const c2 = w();
     if (!Array.isArray(c2.budgetHist) || !c2.budgetHist.length) c2.budgetHist = [{from: '', b: budgetSnap(c2.categories)}];
     c2.migrations = Object.assign({}, c2.migrations, {budgetHist: Date.now()});
+  } else { // Not one-time: budgets changed without a version (see budgetFor) get one from this month, so this month keeps them
+    const c0 = out || cfg, bh = budgetHistNext(c0.budgetHist, c0.categories, c0.categories, cycleKeyOf(todayStr()));
+    if (bh) w().budgetHist = bh;
   }
   return out;
 }
