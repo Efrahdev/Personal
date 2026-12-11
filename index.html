@@ -1150,7 +1150,7 @@ html.kb .calcb{height:38px}
 .mtile.on{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
 .mt-ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(150deg,var(--btn-a),var(--btn-b));box-shadow:0 8px 16px -8px color-mix(in srgb,var(--btn-b) 80%,transparent)}
 .mt-ic .ic{width:22px;height:22px}
-.mt-ic.c6{background:linear-gradient(150deg,#34d399,#0f9b72)}.mt-ic.c2{background:linear-gradient(150deg,#22c1ee,#0e7fbf)}.mt-ic.c3{background:linear-gradient(150deg,#a78bfa,#7c4ddb)}.mt-ic.c4{background:linear-gradient(150deg,#94a3b8,#52607a)}.mt-ic.c5{background:linear-gradient(150deg,#34d399,#0f8a68)}.mt-ic.c6{background:linear-gradient(150deg,#ff9a5a,#e0431f)}
+.mt-ic.c6{background:linear-gradient(150deg,#34d399,#0f9b72)}.mt-ic.c2{background:linear-gradient(150deg,#22c1ee,#0e7fbf)}.mt-ic.c3{background:linear-gradient(150deg,#a78bfa,#7c4ddb)}.mt-ic.c4{background:linear-gradient(150deg,#94a3b8,#52607a)}.mt-ic.c5{background:linear-gradient(150deg,#34d399,#0f8a68)}.mt-ic.c6{background:linear-gradient(150deg,#ff9a5a,#e0431f)}.mt-ic.c7{background:linear-gradient(150deg,#fbbf24,#c27806)}
 .mtile b{font-size:calc(16px*var(--fs,1));font-weight:700}
 .mtile small{font-size:calc(13px*var(--fs,1));color:var(--ink-3);line-height:1.35}
 .more-set{display:flex;flex-direction:column;border-radius:20px;background:var(--sheet-2);box-shadow:inset 0 0 0 1px var(--rule);overflow:hidden}
@@ -2323,6 +2323,7 @@ body[data-view="contacts"] main{padding:0}
   <section class="view" id="v-disc" hidden></section>
   <section class="view" id="v-read" hidden></section>
   <section class="view" id="v-contacts" hidden></section>
+  <section class="view" id="v-check" hidden></section>
 </main>
 
 <button class="fab" data-act="add" type="button" aria-label="Add entry"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
@@ -2530,7 +2531,7 @@ body[data-view="contacts"] main{padding:0}
 <script>
 (() => {
 'use strict';
-const VIEWS = ['overview','entries','cards','wealth','notes','trend','setup','vault','disc','add','read','contacts'];
+const VIEWS = ['overview','entries','cards','wealth','notes','trend','setup','vault','disc','add','read','contacts','check'];
 // An entry link (role Entry) sees only these. The server refuses everything else for it too.
 const ENTRY_VIEWS = ['entries', 'notes', 'read', 'contacts']; // shared entry links open on Entries (+ adds an entry there), Notes, the Reader and Contacts. No separate Add page (owner, Nov 2026).
 const TYPES = ['Expense','Income','Transfer'];
@@ -2727,7 +2728,7 @@ const LS_CONN = NB.bt + 'conn.v1', LS_OUT = NB.bt + 'outbox.v1', LS_CACHE = NB.b
 // sign-in screen (Sync.api, kept with the sign-in), never the live one; with none it sends nothing anywhere.
 const API_URL = NB.live ? NB.liveApi : '';
 const GOOGLE_CLIENT_ID = '';
-const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '', gs: -1 };
+const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '', gs: -1, failed: null };
 // The test copy's own script, deployed by the owner on the copied New Budget sheet (11 Dec 2026). Used until another
 // address is saved on the sign-in screen. Never used on /budget/.
 const TEST_API = NB.live ? '' : 'https://script.google.com/macros/s/AKfycbw-U3r5rO4nOZuZ_2sLH2bNVo0wjQ3RaiM2o4_-SuxEdrXm5gquhYwQVzWx-mYFWI4yig/exec';
@@ -2820,7 +2821,7 @@ function saveCache() {
   try { localStorage.setItem(LS_OUT, out); SAVED.ls = true; SAVED.lsSig = outSig(out); } catch (e) { SAVED.ls = false; console.error('outbox (localStorage)', e); }
   outboxToIdb();
   memCheck();
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last, gs: Sync.gs})); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, bases: state.bases || [], basesOk: !!state.basesOk, rem: state.rem || null, lastBackup: state.lastBackup || null, last: Sync.last, gs: Sync.gs, failed: Sync.failed || null})); } catch (e) { storageFull(); }
 }
 function outboxToIdb() {
   if (!IDB.db) { SAVED.idb = false; return; }
@@ -2874,7 +2875,7 @@ window.addEventListener('storage', e => {
 });
 function loadCache() {
   try { const d = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
-    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; Sync.gs = typeof d.gs === 'number' ? d.gs : -1; } } catch (e) {}
+    if (d) { state.mine = {}; (d.mine || []).forEach(id => { state.mine[id] = 1; }); state.config = d.config || null; state.cycles = d.cycles || {}; state.balances = d.balances || {}; state.cardfix = d.cardfix || {}; state.bases = Array.isArray(d.bases) ? d.bases : []; state.basesOk = !!d.basesOk; state.rem = remNorm(d.rem); state.lastBackup = d.lastBackup || null; Sync.last = d.last || 0; Sync.gs = typeof d.gs === 'number' ? d.gs : -1; Sync.failed = d.failed && d.failed.at ? d.failed : null; } } catch (e) {}
   Sync.outbox = loadOutbox();
   stampOps();
 }
@@ -2953,6 +2954,7 @@ async function flush() {
     Sync.err = (e && e.code) || (navigator.onLine === false ? 'offline' : 'network');
     if (Sync.err === 'app_killed') { wipeForKill(); Sync.busy = false; render(); return; }
     if (Sync.err === 'signed_out' || Sync.err === 'not_allowed' || Sync.err === 'bad_key') { forgetSignIn(Sync.err); Sync.busy = false; render(); return; }
+    if (sent.length) { Sync.failed = {at: Date.now(), code: Sync.err, n: sent.length}; saveCache(); } // P3.6: Data check shows the last failed save
     state.stale = true;
   }
   Sync.busy = false; Sync.inFlight = 0;
@@ -5961,6 +5963,8 @@ function renderSetup(X) {
         <button class="bk-t" type="button" data-act="export-csv"><span class="bk-i"><svg class="ic"><use href="#i-entries"/></svg></span><b>Export entries</b><small>A CSV for spreadsheets</small></button>
         <button class="bk-t bad" type="button" data-act="import"><span class="bk-i"><svg class="ic"><use href="#i-sync"/></svg></span><b>Restore a backup</b><small>Replaces what is here</small></button>
       </div><p class="hint" id="bkLast" style="margin:10px 2px 0">${esc(lastBackupText())}</p></section>
+    <section class="card"><div class="sec-h"><h2>Data check</h2><span class="hint">One place for anything that needs a tap: card entries that miss their card, card baselines, entries whose category or account is gone, bank links guessed from names, and this phone's unsent changes and script version.</span></div>
+      <div class="row-actions"><a class="btn${dataCheck(X).n ? ' primary' : ''}" href="#check">Open Data check</a></div></section>
     <div id="saveSlot"></div>`);
   stpBuild(X);
   state.srOpenLast = '';
@@ -5984,7 +5988,8 @@ const STP = [
   {k: 'links', t: 'Entry-only links', chip: 'Entry links', ic: 'i-link', g: 1},
   {k: 'kill', t: 'Kill switch', chip: 'Kill switch', ic: 'i-power', g: 1},
   {k: 'app', t: 'Use it as an app', chip: 'App', ic: 'i-install', g: 1},
-  {k: 'backup', t: 'Backup', chip: 'Backup', ic: 'i-archive', g: 2}];
+  {k: 'backup', t: 'Backup', chip: 'Backup', ic: 'i-archive', g: 2},
+  {k: 'check', t: 'Data check', chip: 'Data check', ic: 'i-check', g: 2}];
 const STP_GROUPS = ['Money plan', 'People and access', 'Your data'];
 const STP_DRAFT = {cycle: 1, cats: 1, accts: 1};
 state.stpDirty = state.stpDirty || {};
@@ -6024,6 +6029,7 @@ function stpSummary(k, X) {
   if (k === 'kill') return Sync.killCode ? 'Ready' : 'Not set up';
   if (k === 'app') return 'Not installed on this phone';
   if (k === 'backup') return state.lastBackup && state.lastBackup.at ? 'Last copy in Drive ' + backupWhen(state.lastBackup.at) : 'Export, copy or restore';
+  if (k === 'check') { const c = (X._dc || dataCheck.last || dataCheck(X)).n; return c ? n(c, 'thing') + ' to look at' : 'Nothing to fix'; } // the last count: not worked out again on every key
   return '';
 }
 function stpBuild(X) {
@@ -6437,7 +6443,7 @@ document.addEventListener('click', async ev => {
   if (a === 'cu-del') { if (!arm(b, 'cu' + b.dataset.id, '✓')) return;
     try { const X0 = ctx(), t = X0.txns.find(x => x.id === b.dataset.id); await API.delTxn(b.dataset.id, b.dataset.doc); impactToast('Adjustment deleted', t, null, X0); cuFill(false); } catch (e) { toast(writeErr(e), 'bad'); } return; }
   if (a === 'cu-base') { const card = cuCard(); if (!card) return; $('#cuScrim').hidden = true; CB.open[card.id] = true; CB.sec = true; delete CB.d[card.id];
-    if (location.hash !== '#cards') location.hash = '#cards'; else render();
+    if (location.hash !== '#check') location.hash = '#check'; else render(); // the baselines live in Data check (P3.6)
     setTimeout(() => { const r = document.querySelector('.cb-row[data-cb="' + CSS.escape(card.id) + '"]'); if (r) r.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 200); return; }
   if (a === 'cu-basedel') { const card = cuCard(); if (!card) return; if (!state.basesOk) { toast(CB_OLD_SCRIPT, 'bad', 5000); return; } if (!arm(b, 'cub' + b.dataset.id, '✓')) return;
     try { const X0 = ctx(), was = r2(cardLedger(card, X0).owed); await API.delBase(b.dataset.id); const nxt = cardBase(card.id), now = r2(cardLedger(card, ctx()).owed);
@@ -6510,7 +6516,7 @@ document.addEventListener('click', async ev => {
   catch (e) { toast(e.message || writeErr(e), 'bad'); }
 });
 
-/* ---------- Card check (on Card bills) ----------
+/* ---------- Card check (in Data check) ----------
    Finds every entry that is not reaching the card or bank it should, says why, and offers a one-tap fix. */
 function cardCheck(X) {
   const cards = cardList(), ids = new Set(cards.map(k => k.id)), ok = new Set(state.config.checkOk || []), out = [];
@@ -6524,15 +6530,16 @@ function cardCheck(X) {
   // 3. A Transfer with a card that is not treated as a card payment.
   const odd = {}; X.txns.forEach(t => { const c = X.cm[t.cat]; if (t.card && ids.has(t.card) && c && c.type === 'Transfer' && !isCardPay(t.cat, X.cm) && !isCardAdj(t.cat, X.cm) && !isInvest(t.cat, X.cm)) (odd[t.cat] = odd[t.cat] || []).push(t); });
   // 4. Transfer categories that look like a card payment but are not treated as one.
-  X.txns.forEach(t => { const c = X.cm[t.cat]; if (!t.card && c && c.type === 'Transfer' && !c.role && !isCardPay(t.cat, X.cm) && /\bcc\b|credit/i.test(c.name)) (odd[t.cat] = odd[t.cat] || []).push(t); });
+  X.txns.forEach(t => { const c = X.cm[t.cat]; if (!t.card && c && c.type === 'Transfer' && !c.role && !ok.has('cat:' + t.cat) && !isCardPay(t.cat, X.cm) && /\bcc\b|credit/i.test(c.name)) (odd[t.cat] = odd[t.cat] || []).push(t); });
   Object.entries(odd).forEach(([cat, ts]) => out.push({k: 'cat', cat, ts, title: '“' + X.cm[cat].name + '” is not treated as a card payment', why: es(ts.length) + ' in it ' + (ts.length === 1 ? 'takes' : 'take') + ' money from the bank but never ' + (ts.length === 1 ? 'lowers' : 'lower') + ' what you owe on a card.'}));
   // 5. A card payment with no card chosen: the bank goes down, no card does.
   X.txns.filter(t => isCardPay(t.cat, X.cm) && !t.card).sort(byDateDesc).forEach(t => out.push({k: 'nocard', t, title: 'Card payment ' + rs(t.amount) + ' on ' + fmtDM(t.date) + (t.note ? ' · ' + t.note : ''), why: 'No card is chosen, so no card shows it. Pick the card it paid.'}));
   // 6. A payment dated before a card's starting figures: left out as already inside them.
   cards.forEach(k => { const L = cardLedger(k, X); L.before.filter(t => isCardPay(t.cat, X.cm) && !ok.has('in:' + t.id)).forEach(t => out.push({k: 'before', card: k, t, title: k.name + ': payment ' + rs(t.amount) + ' on ' + fmtDM(t.date) + ' not counted', why: 'It is dated before ' + fmtDM(L.openDate) + ', the As of day of this card’s starting figures in Setup, so it is treated as already inside them. If those figures did not include it, count it.'})); });
   // 7. Card payments whose bank side cannot move: the bank has no balance recorded, or is not linked to a Wealth account.
+  //    (A bank that is no longer in Setup is listed in Data check, under entries pointing at something removed.)
   const bank = {}; X.txns.forEach(t => { if (!isCardPay(t.cat, X.cm)) return; const id = t._acct; if (!id) return;
-    const a = X.am[id]; if (a && isLiveAcct(a) && X.latest[id]) return; (bank[id] = bank[id] || []).push(t); });
+    const a = X.am[id]; if (!a || (isLiveAcct(a) && X.latest[id])) return; (bank[id] = bank[id] || []).push(t); });
   Object.entries(bank).forEach(([id, ts]) => { const a = X.am[id]; if (a && !a.pay && ok.has('bank:' + id)) return;
     out.push({k: 'bank', id, a, ts, title: (a ? a.name : 'An unknown bank') + ': ' + es(ts.length) + ' not moving the bank balance', why: !a ? 'That bank account is no longer in Setup.' : a.pay ? 'This Bank button is not linked to a Wealth account. Link it in Setup → Accounts → Bank buttons on Add entry.' : !isLiveAcct(a) ? 'It is not a Bank or Cash account, so its balance stays as you record it.' : 'No balance is recorded for it yet. Record one and every later entry moves it.'}); });
   // 8. A card kept a second time as an account in Setup → Accounts: counted again in Wealth, its entries reach no card bill.
@@ -6583,7 +6590,157 @@ document.addEventListener('click', async ev => {
       if (!left) await ckConfig(cfg => { cfg.accounts = cfg.accounts.filter(x => x.id !== id); cfg.payBanks = (cfg.payBanks || []).filter(x => x !== id); });
       toast(ts.length + ' moved to ' + cardName(to) + (left ? '. ' + left + ' transfer' + (left === 1 ? '' : 's') + ' still use the copy: change ' + (left === 1 ? 'it' : 'them') + ' in Entries, then fold again.' : '. Copy removed.')); }
     else if (a === 'ck-unfix') { await API.putFix(b.dataset.card, b.dataset.sd, null); toast('Figure cleared'); }
-    else if (a === 'ck-ok') { if (await ckConfig(cfg => { cfg.checkOk = [...new Set((cfg.checkOk || []).concat([b.dataset.key]))]; })) toast('Hidden from the check'); }
+    else if (a === 'ck-ok') { if (await ckConfig(cfg => { cfg.checkOk = [...new Set((cfg.checkOk || []).concat([b.dataset.key]))]; })) toast(b.dataset.key === 'roles' ? 'Thanks. The roles stay as they are.' : 'Hidden from the check'); }
+  } catch (e) { toast(writeErr(e), 'bad'); }
+  render();
+});
+
+/* ---------- Data check (P3.6) ----------
+   One screen (from More and from Setup) for anything that needs a tap: Card check above, card baselines that are
+   missing or old, entries whose category or account is gone, the category roles (asked once), card adjustments dated
+   after today, bank links guessed from the names (P3.7), and this phone's own state: changes not sent yet, the last
+   save that failed, what is only in memory, and the sheet's script version. Each fix is a tap you choose; "Leave it"
+   hides one for good (config.checkOk, shared by every phone). */
+const DC_OLD_STMTS = 6; // a baseline this many Stmt Dates old is offered a newer one (once: Leave it hides it)
+// How many Stmt Dates of the card have passed since a day (counted up to today, at most 99).
+function stmtsSince(date, card, today) {
+  const S = dayOf(card.stmtDay, 1); let sd = stmtFor(date, S), n = 0;
+  if (sd === date) sd = stepStmt(sd, S, 1);
+  while (sd <= today && n < 99) { n++; sd = stepStmt(sd, S, 1); }
+  return n;
+}
+// Card baselines: a card with entries or starting figures and no baseline; a baseline DC_OLD_STMTS statements old.
+function dcBaseItems(X, ok, today) {
+  const out = [];
+  cardList().forEach(k => {
+    const b = cardBase(k.id);
+    if (!b) { if (ok.has('nobase:' + k.id)) return;
+      if (+k.openBilled || +k.openUnbilled || X.txns.some(t => t.card === k.id)) out.push({k: 'nobase', card: k}); return; }
+    if (ok.has('oldbase:' + b.id) || b.date > today) return;
+    const n = stmtsSince(b.date, k, today); if (n >= DC_OLD_STMTS) out.push({k: 'oldbase', card: k, b, n});
+  });
+  return out;
+}
+// Entries whose category, account or investment is no longer in Setup (a card that is gone is in Card check).
+function dcGoneItems(X) {
+  const g = {}, add = (k, id, t) => { const key = k + ':' + id; (g[key] = g[key] || {k, id, ts: []}).ts.push(t); };
+  X.txns.forEach(t => {
+    if (t.cat && !X.cm[t.cat]) add('gonecat', t.cat, t);
+    if (t.acct && t.acct !== 'cash' && !X.am[t.acct]) add('goneacct', t.acct, t);
+    if (t.inv && !X.am[t.inv]) add('goneinv', t.inv, t);
+  });
+  return Object.values(g).map(x => Object.assign(x, {ts: x.ts.sort(byDateDesc)}));
+}
+// The Transfer categories and what each does (P2.1), listed until you say they are right.
+function dcRoleList(cfg, ok) {
+  if (ok.has('roles')) return [];
+  return (cfg.categories || []).filter(c => c && c.type === 'Transfer' && c.role !== 'cardadj')
+    .map(c => ({cat: c, role: ['cardpay', 'atm', 'invest'].includes(c.role) ? c.role : c.id === 'cardpay' || c.id === 'atm' || c.id === 'invest' ? c.id : ''}));
+}
+// Card adjustments dated after today (§3.5): an old "owed now" one dated on a coming Stmt Date counts only from then.
+function dcAdjItems(X, ok, today) {
+  return X.txns.filter(t => isCardAdj(t.cat, X.cm) && t.date > today && !ok.has('adj:' + t.id)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+// This phone and the sheet: what is waiting, what failed, what is only in memory, the script version.
+function dcPhone() {
+  const f = Sync.failed && Sync.failed.at ? Sync.failed : null, out = Sync.outbox.length, mem = memOnly();
+  const stuck = !!(out && f && f.at > (Sync.last || 0) && f.code !== 'offline');
+  return {out, mem, failed: f, stuck, gs: Sync.gs, need: GS_NEED, old: gsOld(), n: (mem ? 1 : 0) + (stuck ? 1 : 0) + (gsOld() ? 1 : 0)};
+}
+function dataCheck(X) {
+  if (X._dc) return X._dc;
+  const cfg = state.config, ok = new Set(cfg.checkOk || []), today = todayStr();
+  const r = {card: cardCheck(X), base: dcBaseItems(X, ok, today), gone: dcGoneItems(X), roles: dcRoleList(cfg, ok), adj: dcAdjItems(X, ok, today), links: guessedLinks(cfg), phone: dcPhone()};
+  r.cardN = r.card.length + r.base.length + r.adj.length;
+  r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.phone.n;
+  return (X._dc = dataCheck.last = r);
+}
+const DC_ROLE = {cardpay: 'Card bill payment', atm: 'ATM cash (bank to cash in hand)', invest: 'Investment', '': 'Other transfer'};
+const dcFailText = c => c === 'offline' ? 'this phone was offline' : c === 'no_answer' ? "the sheet's script didn't answer" : c === 'bad_reply' ? "the answer wasn't from the New Budget script"
+  : c === 'setup_needed' ? "the sheet's script isn't set up yet" : c === 'no_script' ? 'this app has no script address' : 'the sheet said “' + c + '”';
+function dcSec(title, hint, body) { return `<section class="card ck-wrap dcsec"><div class="sec-h"><h2>${esc(title)}</h2>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>${body}</section>`; }
+const dcItem = (t, w, f) => `<div class="ck-i"><div class="ck-t">${esc(t)}</div>${w ? `<div class="ck-w">${esc(w)}</div>` : ''}${f ? `<div class="ck-f">${f}</div>` : ''}</div>`;
+function dcGoneHtml(r) {
+  if (!r.gone.length) return '';
+  const cfg = state.config, es = n => n + (n === 1 ? ' entry' : ' entries');
+  const opts = k => k === 'gonecat' ? cfg.categories.map(c => [c.id, c.name]) : cfg.accounts.filter(a => k === 'goneinv' ? !a.pay && INV_CLASSES.includes(a.cls) : true).map(a => [a.id, a.name + (a.pay ? ' (Bank button)' : '')]);
+  return dcSec('Entries pointing at something removed', 'Their category or account is no longer in Setup, so they count nowhere or in the wrong place. Move them.',
+    `<div class="ck">${r.gone.map(g => { const what = g.k === 'gonecat' ? 'a category' : g.k === 'goneinv' ? 'an investment' : 'an account', o = opts(g.k), key = 'dc:' + g.k + ':' + g.id;
+      const last = g.ts[0];
+      return dcItem(es(g.ts.length) + ' in ' + what + ' that is gone', 'Newest: ' + rs(last.amount) + ' on ' + fmtDM(last.date) + (last.note ? ' · ' + last.note : '') + '.',
+        o.length ? `<select data-ck="${esc(key)}" aria-label="Move to">${o.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select><button class="btn sm" type="button" data-act="dc-move" data-k="${g.k}" data-id="${esc(g.id)}">Move ${g.ts.length === 1 ? 'it' : 'all'}</button>` : ''); }).join('')}</div>`);
+}
+function dcRolesHtml(r) {
+  if (!r.roles.length) return '';
+  return dcSec('What each transfer category does', 'Set once from the names. A role decides what an entry moves (a card bill, cash in hand, an investment); the name no longer does. Check them once.',
+    `<div class="ck">${r.roles.map(x => dcItem(x.cat.name, DC_ROLE[x.role] || DC_ROLE[''],
+      x.role === 'cardpay' ? `<button class="btn ghost sm" type="button" data-act="dc-role-no" data-cat="${esc(x.cat.id)}">Not a card payment</button>`
+      : x.role === 'atm' ? `<button class="btn ghost sm" type="button" data-act="dc-role-no" data-cat="${esc(x.cat.id)}">Not ATM cash</button>` : '')).join('')}
+      <div class="ck-f"><button class="btn sm primary" type="button" data-act="ck-ok" data-key="roles">All correct</button><a class="btn ghost sm" href="#setup" data-act="dc-setup" data-k="cats">Change in Setup</a></div></div>`);
+}
+function dcAdjHtml(r) {
+  if (!r.adj.length) return '';
+  return dcSec('Card adjustments dated after today', 'Each counts only from its date. One made as “owed now” before baselines was dated on the coming Stmt Date: count it from today and it stays on the same bill.',
+    `<div class="ck">${r.adj.map(t => dcItem(cardName(t.card) + ': ' + (t.refund ? '− ' : '+ ') + rs(t.amount) + ' on ' + fmtDate(t.date), t.note && t.note !== ADJ_TAG ? t.note : 'Adjustment',
+      `<button class="btn sm" type="button" data-act="dc-now" data-id="${esc(t.id)}">Count from today</button><button class="btn ghost sm" type="button" data-act="ck-ok" data-key="adj:${esc(t.id)}">Leave it</button>`)).join('')}</div>`);
+}
+function dcLinksHtml(r) {
+  if (!r.links.length) return '';
+  return dcSec('Bank buttons linked by name', 'Each Bank button on Add entry moves the balance of one Wealth account. These links were guessed from the names. Right?',
+    `<div class="ck">${r.links.map(x => dcItem('Vault ' + x.label + ' → ' + x.a.name, 'An entry paid with this button moves ' + x.a.name + '.',
+      `<button class="btn sm" type="button" data-act="dc-link-ok" data-id="${esc(x.a.id)}">Right</button><a class="btn ghost sm" href="#setup" data-act="dc-setup" data-k="accts">Change</a>`)).join('')}
+      ${r.links.length > 1 ? `<div class="ck-f"><button class="btn sm primary" type="button" data-act="dc-link-ok" data-id="">All correct</button></div>` : ''}</div>`);
+}
+function dcPhoneHtml(p) {
+  const owner = !!(Sync.me && Sync.me.role === 'Owner'), rows = [];
+  rows.push(dcItem(p.out ? p.out + (p.out === 1 ? ' change' : ' changes') + ' not sent yet' : 'Every change is sent',
+    p.out ? (p.stuck ? 'The last try failed: ' + dcFailText(p.failed.code) + '. They are kept on this phone and go with the next sync.' : Sync.err === 'offline' ? 'This phone is offline. They go once it is back online.' : 'They go with the next sync.') : 'Nothing is waiting on this phone.',
+    p.out ? `<button class="btn sm" type="button" data-act="dc-sync">Sync now</button>` : ''));
+  if (p.mem) rows.push(dcItem(p.mem + (p.mem === 1 ? ' change is' : ' changes are') + ' only in memory', "This phone's storage refused to keep them. Keep the app open until they are sent, or free some space on the phone.", ''));
+  rows.push(dcItem('Last failed save', p.failed ? fmtDM(ymd(new Date(p.failed.at))) + ' at ' + new Date(p.failed.at).toTimeString().slice(0, 5) + ': ' + dcFailText(p.failed.code) + '.' + (Sync.last > p.failed.at ? ' Saved fine since.' : '') : 'None on this phone.', ''));
+  const gsTxt = p.gs < 0 ? 'Not known yet: the sheet has not answered since this phone connected.' : p.gs === 0 ? 'An older script with no version number. This app needs version ' + p.need + '.'
+    : p.old ? 'Version ' + p.gs + '. This app needs version ' + p.need + '.' : 'Version ' + p.gs + ', up to date.';
+  rows.push(dcItem("The sheet's script", gsTxt + (p.old ? (owner ? ' Paste the new Code.gs into the sheet’s Apps Script, then Deploy → Manage deployments → pencil → New version → Deploy.' : ' Ask the owner to paste the new Code.gs.') : ''), ''));
+  return dcSec('This phone and the sheet', '', `<div class="ck">${rows.join('')}</div>`);
+}
+function renderCheck(X) {
+  const el = $('#v-check'); if (!el) return;
+  const r = dataCheck(X);
+  paint(el, `<a class="hint" href="#setup">‹ Setup</a>
+    <section class="card ck-wrap dchead"><div class="sec-h"><h2>Data check</h2><span class="hint">${r.n ? r.n + (r.n === 1 ? ' thing needs' : ' things need') + ' a look. Each fix is a tap you choose.' : 'Nothing needs a tap. Card baselines and this phone’s state are below.'}</span></div></section>
+    ${checkHtml(X)}${cbHtml(X)}${dcAdjHtml(r)}${dcGoneHtml(r)}${dcRolesHtml(r)}${dcLinksHtml(r)}${dcPhoneHtml(r.phone)}`);
+}
+// The link on Card bills: Card check, baselines and adjustments dated after today now live in Data check.
+function dcCardsHtml(X) {
+  const n = dataCheck(X).cardN;
+  return `<section class="card ck-wrap dclink"><div class="sec-h"><h2>${n ? 'Data check · ' + n + ' to look at' : 'Data check'}</h2><span class="hint">Card check, card baselines and adjustments dated after today.</span></div>
+    <div class="ck"><div class="ck-f" style="margin-top:0"><a class="btn sm${n ? ' primary' : ''}" href="#check">Open Data check</a></div></div></section>`;
+}
+// Open a Setup section from Data check (the bank links live in Accounts, the roles in Categories).
+function dcGoSetup(k) {
+  const go = () => { const b = document.querySelector('#v-setup [data-act="stp-go"][data-k="' + k + '"]'); if (b) b.click();
+    if (k === 'accts') setTimeout(() => { const p = document.querySelector('#v-setup .plink'); if (p) p.scrollIntoView({block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth'}); }, 450); };
+  if (location.hash !== '#setup') { location.hash = '#setup'; setTimeout(go, 250); } else go();
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act^="dc-"]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'dc-setup') { ev.preventDefault(); dcGoSetup(b.dataset.k); return; }
+  if (a === 'dc-sync') { Sync.err = ''; if (signedIn()) flush(); toast('Syncing with Google Sheets…'); render(); return; }
+  const X = ctx();
+  try {
+    if (a === 'dc-move') { const sel = document.querySelector(`select[data-ck="${CSS.escape('dc:' + b.dataset.k + ':' + b.dataset.id)}"]`), to = sel && sel.value; if (!to) return;
+      const f = {gonecat: 'cat', goneacct: 'acct', goneinv: 'inv'}[b.dataset.k], ts = X.txns.filter(t => t[f] === b.dataset.id);
+      if (ts.length > 1 && !arm(b, 'dcm' + b.dataset.id, 'Tap again to move ' + ts.length)) return;
+      for (const t of ts) await API.putTxn(Object.assign({}, t, {[f]: to}), t._doc);
+      toast(ts.length + (ts.length === 1 ? ' entry' : ' entries') + ' moved'); }
+    else if (a === 'dc-now') { const t = X.txns.find(x => x.id === b.dataset.id); if (!t) return; const t2 = Object.assign({}, t, {date: todayStr()});
+      await API.putTxn(t2, t._doc); impactToast('Counts from today', t, t2, X); }
+    else if (a === 'dc-role-no') { const c0 = X.cm[b.dataset.cat]; if (!c0) return;
+      if (await ckConfig(cfg => { const c = cfg.categories.find(x => x.id === b.dataset.cat); if (c) delete c.role; cfg.checkOk = [...new Set((cfg.checkOk || []).concat(['cat:' + b.dataset.cat]))]; }))
+        toast('“' + c0.name + '” is now an other transfer'); }
+    else if (a === 'dc-link-ok') { const id = b.dataset.id;
+      if (await ckConfig(cfg => cfg.accounts.forEach(x => { if (!id || x.id === id) delete x.vaultGuess; }))) toast(id ? 'Link confirmed' : 'All links confirmed'); }
   } catch (e) { toast(writeErr(e), 'bad'); }
   render();
 });
@@ -6891,11 +7048,11 @@ function cardStripHtml(X) {
         ${lim ? `<span class="ovx-lim" title="${Math.round(lf * 100)}% of the limit used"><i class="${lf > 0.8 ? 'bad' : lf > 0.5 ? 'warn' : ''}" style="width:${Math.max(2, lf * 100).toFixed(1)}%"></i></span>` : ''}</span>
       <span class="ovx-v"><b class="num">${rs(amt)}</b><small>${lbl}</small></span></div>`;
   });
-  const ckN = isEntry() ? 0 : cardCheck(X).length;
+  const ckN = isEntry() ? 0 : dataCheck(X).cardN; // P3.6: Card check, baselines and later-dated adjustments, in Data check
   const upCards = Ls.filter(L => (L.nextSt ? L.nextSt.left : 0) + L.laterAmt > 0.5), firstStmt = upCards.map(L => L.nextSt && L.nextSt.sd).filter(Boolean).sort()[0];
   const nextSub = !upCards.length ? 'nothing building up' : firstStmt ? 'next Stmt ' + fmtDM(firstStmt) : upCards.length + ' card' + (upCards.length === 1 ? '' : 's');
   return ovSec('cards', 'ovx-cards tone-' + (tone || 'none'), 'Credit cards', rs(dueNow), tone === 'good' ? '' : tone, `
-    <div class="ovx-top">${ckN ? `<a class="ovx-link ck-flag" href="#cards">${ckN} card ${ckN === 1 ? 'entry' : 'entries'} to fix</a>` : '<span></span>'}<a class="ovx-link" href="#cards">All cards<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></a></div>
+    <div class="ovx-top">${ckN ? `<a class="ovx-link ck-flag" href="#check">${ckN} card ${ckN === 1 ? 'item' : 'items'} to check</a>` : '<span></span>'}<a class="ovx-link" href="#cards">All cards<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></a></div>
     <div class="ovx-pair">
       <div class="ovx-bill ovx-hb cur t-${tone || 'calm'}"${whyAttr('c-due')}><span class="ovx-bl"><i></i>Current bills</span><b class="ovx-ba num" data-count="${r2(dueNow)}">${rs(dueNow)}</b><span class="ovx-hs">${esc(dueSub[0].toUpperCase() + dueSub.slice(1))}</span></div>
       <div class="ovx-bill ovx-hb nxt"${whyAttr('c-next')}><span class="ovx-bl"><i></i>Upcoming bills</span><b class="ovx-ba num" data-count="${r2(nextAmt)}">${rs(nextAmt)}</b><span class="ovx-hs">${esc(nextSub[0].toUpperCase() + nextSub.slice(1))}</span></div>
@@ -7176,12 +7333,17 @@ const cbBaseText = (b, today) => 'Baseline: ' + rs(b.owed) + ' owed on ' + fmtDa
   + (b.date > (today || todayStr()) ? ' · counts from that day' : '') + (+b.at ? ' · set ' + fmtDM(ymd(new Date(+b.at))) : '') + (b.note ? ' · ' + b.note : '');
 function cbHtml(X) {
   const cards = cardList(); if (!cards.length) return '';
-  const today = todayStr(), missing = cards.filter(k => !cardBase(k.id)).length, open = CB.sec === null ? missing > 0 : CB.sec;
+  // P3.6: a card that needs a baseline (entries or starting figures, none set) or has an old one is listed in Data check;
+  // "Not needed" and "Leave it" hide it there (config.checkOk).
+  const today = todayStr(), ok = new Set(state.config.checkOk || []), items = dcBaseItems(X, ok, today), open = CB.sec === null ? items.length > 0 : CB.sec;
+  const missing = items.filter(x => x.k === 'nobase').length, old = items.filter(x => x.k === 'oldbase');
   const rows = cards.map(k => {
-    const b = cardBase(k.id), id = esc(k.id);
-    const now = b ? cbBaseText(b, today) : 'No baseline yet. ' + ((+k.openBilled || +k.openUnbilled) && k.openDate ? 'Worked out from your starting figures of ' + fmtDM(k.openDate) + '.' : 'Every entry on it counts.');
+    const b = cardBase(k.id), id = esc(k.id), skip = !b && ok.has('nobase:' + k.id), aged = old.find(x => x.card === k);
+    const now = b ? cbBaseText(b, today) + (aged ? '. ' + aged.n + ' Stmt Dates have passed since: a baseline from your latest statement keeps owed close to the bank’s figure.' : '')
+      : skip ? 'No baseline: you said none is needed. Every entry on it counts.'
+      : 'No baseline yet. ' + ((+k.openBilled || +k.openUnbilled) && k.openDate ? 'Worked out from your starting figures of ' + fmtDM(k.openDate) + '.' : 'Every entry on it counts.');
     const head = `<div class="ck-t">${esc(k.name)}</div><div class="ck-w">${esc(now)}</div>`;
-    if (b && !CB.open[k.id]) return `<div class="ck-i cb-row" data-cb="${id}">${head}<div class="ck-f"><button class="btn ghost sm" type="button" data-act="cb-open" data-card="${id}">New baseline</button></div></div>`;
+    if ((b || skip) && !CB.open[k.id]) return `<div class="ck-i cb-row" data-cb="${id}">${head}<div class="ck-f"><button class="btn ${aged ? '' : 'ghost '}sm" type="button" data-act="cb-open" data-card="${id}">New baseline</button>${aged ? `<button class="btn ghost sm" type="button" data-act="ck-ok" data-key="oldbase:${esc(b.id)}">Leave it</button>` : ''}</div></div>`;
     const d = cbDraft(k, X), onSd = /^\d{4}-\d{2}-\d{2}$/.test(d.date) && stmtFor(d.date, dayOf(k.stmtDay, 1)) === d.date, pv = cbPreview(k, X, d);
     return `<div class="ck-i cb-row" data-cb="${id}">${head}
       <div class="ck-f cb-f">
@@ -7191,9 +7353,11 @@ function cbHtml(X) {
         <label class="f"><span class="fl2">Note (optional)</span><input type="text" autocomplete="off" id="cb-n-${id}" data-cb-k="note" data-card="${id}" value="${esc(d.note)}" placeholder="Statement of ${esc(fmtDM(/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : today))}"></label>
       </div>
       <p class="hint cb-pv" aria-live="polite">${esc(pv.err || pv.text)}</p>
-      <div class="ck-f"><button class="btn sm primary" type="button" data-act="cb-save" data-card="${id}">Save baseline</button>${b ? `<button class="btn ghost sm" type="button" data-act="cb-cancel" data-card="${id}">Cancel</button>` : ''}</div></div>`;
+      <div class="ck-f"><button class="btn sm primary" type="button" data-act="cb-save" data-card="${id}">Save baseline</button>${b || skip ? `<button class="btn ghost sm" type="button" data-act="cb-cancel" data-card="${id}">Cancel</button>`
+        : items.some(x => x.k === 'nobase' && x.card === k) ? `<button class="btn ghost sm" type="button" data-act="ck-ok" data-key="nobase:${id}">Not needed</button>` : ''}</div></div>`;
   }).join('');
-  return `<section class="card ck-wrap cbsec"><details id="cbSec"${open ? ' open' : ''}><summary class="sec-h"><h2>Card baselines</h2><span class="hint">${missing ? missing + (missing === 1 ? ' card has' : ' cards have') + ' none yet' : 'Every card has one'}</span></summary>
+  const sum = [missing ? missing + (missing === 1 ? ' card needs one' : ' cards need one') : '', old.length ? old.length + (old.length === 1 ? ' is' : ' are') + ' ' + DC_OLD_STMTS + ' or more statements old' : ''].filter(Boolean).join(' · ') || 'Nothing to do';
+  return `<section class="card ck-wrap cbsec"><details id="cbSec"${open ? ' open' : ''}><summary class="sec-h"><h2>Card baselines</h2><span class="hint">${esc(sum)}</span></summary>
     <p class="hint cb-intro">For each card, type what you owed at the end of a day you pick: normally its last Stmt Date, using the Total amount due on that statement. Every entry on that card dated on or before that day is then inside the baseline and is not counted again. Only the card changes, never a bank balance. After that, change a card's figures with Update card.</p>
     <div class="ck">${rows}</div></details></section>`;
 }
@@ -7261,7 +7425,7 @@ function renderCards(X) {
     ${rowsB.length ? `<div class="tscroll"><table class="rt"><thead><tr><th>Card</th><th>Stmt Date</th><th>Pay By</th><th class="n">Spent this budget cycle</th><th>Bill status</th></tr></thead>
       <tbody>${rowsB.join('')}<tr class="sum"><td colspan="3">Total on cards in ${cycleLabel(state.cur)}</td><td class="n">${rs(tot)}</td><td></td></tr></tbody></table></div>`
       : `<div class="empty">No card spends in ${cycleLabel(state.cur)} yet. Pick a card when you add an entry.</div>`}</section>`;
-  paint($('#v-cards'), `<a class="hint" href="#overview">‹ Back to Overview</a>${kpis}${isEntry() ? '' : checkHtml(X) + cbHtml(X)}<div class="ctiles">${Ls.map(tileHtml).join('')}</div>${bridge}
+  paint($('#v-cards'), `<a class="hint" href="#overview">‹ Back to Overview</a>${kpis}${isEntry() ? '' : dcCardsHtml(X)}<div class="ctiles">${Ls.map(tileHtml).join('')}</div>${bridge}
     <p class="hint" style="margin:0">Your budget counts a card spend on the day you spend. Your bank collects it on the bill shown here. Paying a card bill is a transfer, not new spending, so nothing counts twice. Your cards come from the <a href="#vault">Vault</a>.</p>`);
   if (focusId) { const el = document.getElementById(focusId); if (el) { if (el.classList.contains('tin')) focusBox(el); else el.focus(); } }
 }
@@ -7403,7 +7567,7 @@ function render() {
   $('#vaultTab').hidden = !isOwner;
   if (!isOwner && state.view === 'vault') state.view = 'overview';
   if (isEntry()) { // add entries and notes only: nothing else is drawn, so nothing else is on the page
-    ['overview', 'cards', 'wealth', 'trend', 'setup', 'vault', 'disc'].forEach(n => { paint($('#v-' + n), ''); });
+    ['overview', 'cards', 'wealth', 'trend', 'setup', 'vault', 'disc', 'check'].forEach(n => { paint($('#v-' + n), ''); });
     renderAddHome(X);
     if (!holdIfTyping('#v-entries')) renderEntries(X);
     if (!holdIfTyping('#v-notes')) renderNotes();
@@ -7419,6 +7583,7 @@ function render() {
   if (!holdIfTyping('#v-notes')) renderNotes();
   renderDisc(X);
   renderTrend(X);
+  if (!holdIfTyping('#v-check')) renderCheck(X);
   if (!state.dirty && !holdIfTyping('#v-setup')) { state.draft = clone(state.config); renderSetup(X); }
   fillDatalists(X);
   setView(state.view);
@@ -8836,7 +9001,7 @@ document.addEventListener('click', ev => {
    Phones: a slim top bar (the month) that slides away while you scroll down, and a floating bottom bar with the
    four main screens and More. Laptops, desktops and TVs: the same pieces become a sidebar (CSS only).
    While the phone keyboard is up, every bar steps aside and the box you are typing in is kept in view. */
-const VIEW_TITLE = {add: 'Add entry', overview: 'Overview', entries: 'Entries', cards: 'Card bills', wealth: 'Wealth', notes: 'Notes', trend: 'Trend', setup: 'Setup', vault: 'Vault', disc: 'Discretionary', read: 'Reader', contacts: 'Contacts'};
+const VIEW_TITLE = {add: 'Add entry', overview: 'Overview', entries: 'Entries', cards: 'Card bills', wealth: 'Wealth', notes: 'Notes', trend: 'Trend', setup: 'Setup', vault: 'Vault', disc: 'Discretionary', read: 'Reader', contacts: 'Contacts', check: 'Data check'};
 const PRIMARY_VIEWS = ['entries', 'vault', 'overview', 'notes', 'read']; // the phone bottom bar (Vault: owner only); Wealth opens from Overview
 const coarse = matchMedia('(pointer: coarse)');
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -8941,7 +9106,8 @@ function moreHtml() {
   const dark = darkNow(), size = (TEXT_SIZES.find(x => x.v === readText().size) || {}).l || '';
   const tiles = [['cards', 'i-card', 'Card bills', 'What to pay, and by when', ''], ['trend', 'i-trend', 'Trend', 'Month by month', 'c2'],
     ['disc', 'i-spark', 'Discretionary', 'Spending outside the plan', 'c3'], ['setup', 'i-sliders', 'Setup', 'Budgets, accounts, cards', 'c4']]
-    .concat([['wealth', 'i-wealth', 'Wealth', 'Net worth and balances', 'c5'], ['contacts', 'i-contacts', 'Contacts', 'Family phone book', 'c6']]);
+    .concat([['wealth', 'i-wealth', 'Wealth', 'Net worth and balances', 'c5'], ['contacts', 'i-contacts', 'Contacts', 'Family phone book', 'c6']])
+    .concat(state.config && !isEntry() ? [['check', 'i-check', 'Data check', (n => n ? n + ' to look at' : 'Nothing to fix')(dataCheck(ctx()).n), 'c7']] : []);
   return `<div class="more-h"><b>More</b><span class="hint">${esc(syncLabel())}</span></div>
     <div class="more-grid">${tiles.map(([v, ic, t, sub, c]) => `<a class="mtile${state.view === v ? ' on' : ''}" href="#${v}" data-act="more-go"><span class="mt-ic ${c}"><svg class="ic" aria-hidden="true"><use href="#${ic}"/></svg></span><b>${t}</b><small>${sub}</small></a>`).join('')}</div>
     <div class="more-set">

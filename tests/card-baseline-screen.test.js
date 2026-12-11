@@ -76,10 +76,11 @@ test('the preview equals what the card shows once the row is saved', () => {
 test('the Card baselines list: a form for a card with none, a button for a card with one', () => {
   const B = {id: 'B1', card: 'c2', date: '2026-11-05', owed: 1200, billed: '', at: ms('2026-12-10T10:00:00'), note: 'Nov statement'};
   const C2 = {id: 'c2', name: 'Amex', stmtDay: 5, dueDay: 25};
-  const l = ledger({cards: [CARD, C2], bases: [B], names: NAMES.concat(['esc', 'CB', 'cbDraft', 'cbBaseText', 'cbHtml']), sandbox: {Intl}});
+  const l = ledger({cards: [CARD, C2], bases: [B], names: NAMES.concat(['esc', 'CB', 'cbDraft', 'cbBaseText', 'DC_OLD_STMTS', 'stmtsSince', 'dcBaseItems', 'cbHtml']), sandbox: {Intl, Set}});
   const html = l.sb.cbHtml(l.ctx([spend('a', '2026-11-20', 300)]));
   assert.match(html, /Card baselines/);
-  assert.match(html, /1 card has none yet/);
+  assert.match(html, /1 card needs one/); // P3.6: a card with entries and no baseline
+  assert.match(html, /data-act="ck-ok" data-key="nobase:c1"/, 'Not needed hides it from Data check');
   assert.match(html, /<details id="cbSec" open>/, 'open while a card has none');
   assert.match(html, /id="cb-d-c1"[^>]*value="2026-12-05"/, 'the form for the card with none, on its last Stmt Date');
   assert.match(html, /id="cb-o-c1"[^>]*value="300"/, 'pre-filled with what the app thinks was owed then');
