@@ -3580,8 +3580,15 @@ function writeNotes() {
     IDB.notesOk = false; try { localStorage.setItem(LS_NOTES, snap); } catch (e) { storageFull(); }
   });
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') writeNotes(); });
-window.addEventListener('pagehide', writeNotes);
+// Switching apps or locking the phone: the note being typed is saved first (its 900 ms pause may never come), then the
+// notes and the outbox are written at once.
+function saveOnHide() {
+  if (N.open) { try { noteChanged(); commitNote(); } catch (e) { console.error('notes', e); } }
+  writeNotes();
+  if (signedIn()) saveCache(); // not before start() has loaded the saved outbox, which an empty one would overwrite
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnHide(); });
+window.addEventListener('pagehide', saveOnHide);
 const defaultLabel = () => { const p = readPref().noteCat; if (okLabel(p)) return p; const e = ((Sync.me || {}).email || '').toLowerCase(); return /aarhaan|arhaan/.test(e) ? 'arhaan' : /efrah|ifra/.test(e) ? 'efrah' : 'other'; };
 // Preview: the words only, without Markdown marks or HTML tags.
 const notePreview = c => String(c || '').replace(/<(style|script|head|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, ' ').replace(/```[^\n]*/g, ' ').replace(/^\s*\|?\s*:?-{3,}[\s|:-]*$/gm, ' ')

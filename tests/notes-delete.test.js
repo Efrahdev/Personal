@@ -58,3 +58,18 @@ test('never a lone upload: whatever is waiting, every upload left for a deleted 
     assert.ok(lastPut < 0 || del > lastPut, JSON.stringify(c) + ' → ' + o.join(', '));
   }
 });
+
+test('hiding the app saves the note being typed, then the notes and the outbox', () => {
+  const calls = [];
+  const sb = {N: {open: {id: 'n1'}}, noteChanged: () => calls.push('read the boxes'), commitNote: () => calls.push('commit'),
+    writeNotes: () => calls.push('write notes'), saveCache: () => calls.push('save outbox'), signedIn: () => true, console};
+  X.load(SRC, ['saveOnHide'], sb).saveOnHide();
+  assert.deepEqual(calls, ['read the boxes', 'commit', 'write notes', 'save outbox']);
+  // No note open: nothing to commit. Not signed in yet (start-up still loading): the saved outbox is left alone.
+  calls.length = 0; sb.N.open = null; sb.signedIn = () => false;
+  X.load(SRC, ['saveOnHide'], sb).saveOnHide();
+  assert.deepEqual(calls, ['write notes']);
+  // Both ways the page can be hidden call it.
+  assert.match(SRC, /addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) saveOnHide\(\); \}\)/);
+  assert.match(SRC, /addEventListener\('pagehide', saveOnHide\)/);
+});
