@@ -2729,6 +2729,9 @@ const LS_CONN = NB.bt + 'conn.v1', LS_OUT = NB.bt + 'outbox.v1', LS_CACHE = NB.b
 const API_URL = NB.live ? NB.liveApi : '';
 const GOOGLE_CLIENT_ID = '';
 const Sync = { url: '', key: '', session: '', me: null, users: null, outbox: [], busy: false, again: false, last: 0, err: '', timer: null, rev: '', full: 0, seen: new Set(), inFlight: 0, api: '' };
+// The test copy's own script, deployed by the owner on the TEST COPY sheet (11 Dec 2026). Used until another
+// address is saved on the sign-in screen. Never used on /budget/.
+const TEST_API = NB.live ? '' : 'https://script.google.com/macros/s/AKfycbw-U3r5rO4nOZuZ_2sLH2bNVo0wjQ3RaiM2o4_-SuxEdrXm5gquhYwQVzWx-mYFWI4yig/exec';
 function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : ''; }
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
 /* ---------- device storage ----------
@@ -9121,7 +9124,7 @@ function remInit() {
 /* ---------- start ---------- */
 function start() {
   eyeState();
-  if (!NB.live) Sync.api = (readConn() || {}).api || ''; // Step 0: the test copy's own script address
+  if (!NB.live) Sync.api = (readConn() || {}).api || TEST_API; // Step 0: the test copy's own script address
   // One-tap set-up link: #connect=<base64 of {"url":…,"key":…}>. The part after # never reaches GitHub's server.
   const m = location.hash.match(/^#connect=([A-Za-z0-9_\-+/=]+)$/);
   if (m) {
