@@ -747,6 +747,14 @@ details.ct-hist[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .dt-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px 12px}.dt-row>div{display:flex;flex-direction:column;padding:11px 12px;border-radius:15px;background:color-mix(in srgb,var(--sheet) 70%,transparent);box-shadow:inset 0 0 0 1px var(--rule)}
 .dt-row .v2{font-size:calc(20px*var(--fs,1));font-weight:700;letter-spacing:-.015em}
 .dbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+/* Item 3: the Discretionary yearly budget, the one place to set it */
+.dyear{display:flex;flex-direction:column;gap:10px}
+.dyear .dy-fig{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.dyear .dy-fig .v{font-family:var(--f-display);font-size:calc(26px*var(--fs,1));font-weight:700;letter-spacing:-.02em}
+.dyear .hb{position:relative;height:8px;border-radius:99px;background:var(--fill)}.dyear .hb i{display:block;height:100%;border-radius:99px;background:var(--good)}
+.dyear .hb i.warn{background:var(--warn)}.dyear .hb i.bad{background:var(--bad)}
+.dyear .hb .pace{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:2px;background:var(--ink-2)}
+.dyear .dy-ed{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dyear .dy-ed input{width:9.5em;border:1px solid var(--rule-2);background:var(--sheet);border-radius:8px;padding:7px 9px;font-size:calc(16px*var(--fs,1))}
+.dyear .dy-yrs{display:flex;gap:6px;flex-wrap:wrap}
 .dlist{overflow:clip}
 .dhead,.drow,.dgh{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:0 16px}
 .dhead{padding-top:11px;padding-bottom:9px;font-size:calc(13px*var(--fs,1));font-weight:700;color:var(--ink-3);border-bottom:1px solid var(--rule)}
@@ -3270,16 +3278,20 @@ function moneyMoves(t, X) {
   }
   return [{id, v: t.refund ? amt : -amt}]; // other transfers: out, or in when marked as money back (e.g. a loan repaid)
 }
+// One month's figures. Item 3: Discretionary (unplanned categories) has its own yearly budget, so its spending leaves the
+// month: it is in disc / discByCat, not in exp (Spent), byCat or Saved. Banks, cash and cards still move with each spend.
 function cycleTotals(list, X) {
-  let inc = 0, exp = 0, trf = 0; const byCat = {}, byGroup = {Fixed: 0, Variable: 0, Discretionary: 0, Sinking: 0};
+  let inc = 0, exp = 0, trf = 0, disc = 0; const byCat = {}, discByCat = {}, byGroup = {Fixed: 0, Variable: 0, Discretionary: 0, Sinking: 0};
   (list || []).forEach(t => {
     const ty = X.typeOf(t);
     if (ty === 'Income') inc += t.amount;
     else if (ty === 'Transfer') { trf += t.amount; if (isRedeem(t.cat, X.cm)) inc += rdProfit(t); } // item 2: only the profit (or loss) is income
-    else { const v = t.refund ? -t.amount : t.amount; exp += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
+    else { const v = t.refund ? -t.amount : t.amount;
+      if (isDisc(t.cat, X.cm)) { disc += v; discByCat[t.cat] = (discByCat[t.cat] || 0) + v; return; }
+      exp += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
       const g = (X.cm[t.cat] && X.cm[t.cat].group) || 'Discretionary'; byGroup[g] = (byGroup[g] || 0) + v; }
   });
-  return {inc, exp, trf, byCat, byGroup};
+  return {inc, exp, trf, disc, discByCat, byCat, byGroup};
 }
 
 /* ---------- chrome ---------- */
@@ -3473,7 +3485,7 @@ function renderOverview(X) {
   const cashTile = ch.any ? `<div class="htile cashtile"${whyAttr(ch.accts.length === 1 ? 'w-acct:' + ch.accts[0].id : 'ov-cash')}><div class="hn"><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span><span>Cash in hand</span></div><div class="ha num fit">${rs(ch.v)}</div>
       <div class="hs">${ch.accts.length === 1 ? balNote(X.latest[ch.accts[0].id]) : 'recorded ' + fmtDM(ch.date) + ' in Wealth'}</div></div>` : '';
   const tiles = cashTile + cats.map(c => { const spent = T.byCat[c.id] || 0, budget = budgetOf(c, spent, key); return (budget > 0 || spent) ? tile(c, c.name, spent, budget, !!c.unplanned, 'ov-cat:' + c.id) : ''; }).join('')
-    + (unknown ? tile(null, 'Unlisted', unknown, 0, false, 'ov-unl') : '');
+    + (unknown ? tile(null, 'Unlisted', unknown, 0, false, 'ov-unl') : '') + discTileHtml(X);
 
   const inst = coarse.matches && !isInstalled() && !readPref().instHide ? `<div class="inst"><span class="mt-ic"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg></span><span class="it"><b>Install the app</b><span>Full screen, with a clean keyboard and no web address above it.</span></span><button class="btn sm primary" type="button" data-act="install-go">Install</button><button class="ix" type="button" data-act="inst-x" aria-label="Not now"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>` : '';
   // Spending by category, folded like the sections under it; the closed line says how many are over or running fast.
@@ -3606,7 +3618,7 @@ function renderEntries(X) {
   // Group runs of entries with the same date, keeping the sort order (by-added can revisit a date later)
   const groups = []; list.forEach(t => { const g = groups[groups.length - 1]; if (g && g.d === t.date) g.day.push(t); else groups.push({d: t.date, day: [t]}); });
   const T = cycleTotals(list, X);
-  const html = groups.map(({d, day}) => { const dt = parseYmd(d), spent = cycleTotals(day, X).exp, wd = WDAYS[dt.getDay()];
+  const html = groups.map(({d, day}) => { const dt = parseYmd(d), dT = cycleTotals(day, X), spent = dT.exp + dT.disc, wd = WDAYS[dt.getDay()];
     return `<div class="eday"><div class="eday-h"><span>${wd[0].toUpperCase() + wd.slice(1, 3)}, ${dt.getDate()} ${MON[dt.getMonth()]}</span>${Math.abs(spent) > 0.5 ? `<span class="num">${rs(spent)}</span>` : ''}</div>${day.map(t => {
       const ty = X.typeOf(t), c = X.cm[t.cat];
       const rd = isRedeem(t.cat, X.cm), meta = [t.note, cardInfo(t, X), t.acct === 'cash' ? 'Cash' : invRoute(t, X) || X.am[t.acct] && X.am[t.acct].name, rd ? rdGainText(t) : '', t.member].filter(Boolean).map(esc).join(' · ');
@@ -3615,7 +3627,7 @@ function renderEntries(X) {
         <span class="t2">${meta || '&nbsp;'}</span></span>
         <span class="amt num ${ty === 'Income' || t.refund ? 'inc' : ty === 'Transfer' ? 'trf' : ''}">${ty === 'Income' || rd ? '+' : t.refund ? '−' : ''}${rs(t.amount)}</span></button>`; }).join('')}</div>`; }).join('');
   paint($('#entriesBody'), `<div class="card ledger">${html || `<div class="empty">No entries match. ${(fc.value || ft || q || fp.value) ? 'Clear the filters to see everything in ' + cycleLabel(state.cur) + '.' : 'Tap + to add one.'}</div>`}
-    ${list.length ? `<div class="foot"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span><span>Spent <b class="num">${rs(T.exp)}</b></span><span>Income <b class="num">${rs(T.inc)}</b></span><span>Moved between accounts <b class="num">${rs(T.trf)}</b></span></div>` : ''}</div>`);
+    ${list.length ? `<div class="foot"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span><span>Spent <b class="num">${rs(T.exp)}</b></span>${Math.abs(T.disc) >= 0.5 ? `<span>Discretionary <b class="num">${rs(T.disc)}</b></span>` : ''}<span>Income <b class="num">${rs(T.inc)}</b></span><span>Moved between accounts <b class="num">${rs(T.trf)}</b></span></div>` : ''}</div>`);
 }
 
 /* ---------- wealth ---------- */
@@ -3681,6 +3693,7 @@ const balNote = L => !L ? 'no balance yet' : L.moves && L.moves.length ? `${rs(L
 function wealthCalc(X) {
   // Owner's rule: liabilities are paid from liquid money, so they come off LIQUID money, and
   //   Liquid money = liquid assets − all liabilities (loans, money owed, credit cards) − this month's budget still to spend
+  //                  − this year's Discretionary budget still to spend (item 3)
   //   Net worth    = liquid money + non-liquid assets
   const accts = state.config.accounts.filter(a => !a.pay);
   const val = a => X.latest[a.id] ? X.latest[a.id].v : 0;
@@ -3689,11 +3702,11 @@ function wealthCalc(X) {
     if (L.v < 0) debts += L.v; else if (a.liquid) liqAssets += L.v; else nonLiq += L.v; });
   const cardLs = cardList().map(c => cardLedger(c, X)), cardOwed = cardLs.reduce((a, L) => a + L.owed, 0);
   if (cardLs.length) debts -= cardOwed; // money paid ahead on a card (owed < 0) reduces liabilities
-  const bl = budgetLeft(X);
-  const liquid = liqAssets + debts - bl.left, nw = liquid + nonLiq;
+  const bl = budgetLeft(X), dy = discYear(X, todayStr().slice(0, 4)); // item 3: what is still to spend of this year's Discretionary budget
+  const liquid = liqAssets + debts - bl.left - dy.reserve, nw = liquid + nonLiq;
   const series = X.nwSeries.map(p => ({date: p.date, nw: p.nw - cardLs.reduce((a, L) => a + cardOwedAsOf(L, p.date), 0)}));
   const sp = avgSpend(X), cover = sp.v > 0 ? Math.max(0, liquid) / sp.v : null;
-  return {accts, val, nw, liquid, liqAssets, nonLiq, debts, hasAny, cardLs, cardOwed, bl, series, sp, cover};
+  return {accts, val, nw, liquid, liqAssets, nonLiq, debts, hasAny, cardLs, cardOwed, bl, dy, series, sp, cover};
 }
 function wealthGroups(X) {
   return [
@@ -3726,7 +3739,7 @@ function renderWealth(X) {
     <div class="wx-nw fit"${whyAttr('w-nw')}>${rs(nw)}</div>
     <div class="wx-sub">Liquid money + non-liquid assets</div>
     <div class="wx-chips">
-      <div class="wx-chip"${whyAttr('w-liq')}><span>Liquid money</span><b>${rs(liquid)}</b>${coverTxt ? `<small>${coverTxt}</small>` : '<small>After liabilities and this month’s budget</small>'}</div>
+      <div class="wx-chip"${whyAttr('w-liq')}><span>Liquid money</span><b>${rs(liquid)}</b>${coverTxt ? `<small>${coverTxt}</small>` : '<small>After liabilities and budgets still to spend</small>'}</div>
       <div class="wx-chip"${whyAttr('w-debt')}><span>Liabilities</span><b>${rs(-debts)}</b><small>Loans, cards, money owed</small></div>
       <div class="wx-chip"${whyAttr('w-gross')}><span>Gross assets</span><b>${rs(gross)}</b><small>Before liabilities</small></div>
     </div></section>`;
@@ -5602,6 +5615,26 @@ function whyAcct(id, X) {
 const acctLine = (a, X, v) => { const L = X.latest[a.id];
   return {label: a.name, sub: [a.owner, a.cls, balNote(L)].filter(Boolean).join(' · '), v: v == null ? (L ? L.v : 0) : v, k: 'w-acct:' + a.id}; };
 const cardLines = (W0, neg) => W0.cardLs.map(L => ({label: L.card.name, sub: 'credit card · billed + not yet billed', v: neg ? -L.owed : L.owed, k: 'card:' + L.card.id}));
+// Item 3: under Spent and Saved, the month's Discretionary, which counts in its yearly budget instead.
+function discOutSec(T, X, list) {
+  if (!(Math.abs(T.disc || 0) >= 0.5)) return [];
+  const n = (list || []).filter(t => isDisc(t.cat, X.cm)).length;
+  return [{title: 'Not in Spent', lines: [{label: 'Discretionary', sub: n + ' entr' + (n === 1 ? 'y' : 'ies') + ' · counts in its yearly budget instead', text: rs(T.disc), k: 'disc-year'}]}];
+}
+// Item 3: one year of Discretionary: the yearly budget, spent so far (by category and by month) and what is left.
+function whyDiscYear(X, year) {
+  const D = discYear(X, year), now = todayStr().slice(0, 4), cats = discIds().map(id => X.cm[id]).filter(Boolean);
+  const byC = cats.filter(c => D.byCat[c.id]).map(c => ({label: c.name, v: D.byCat[c.id]}));
+  const byM = Object.keys(D.byMonth).sort().reverse().map(m => ({label: MON[+m.slice(5) - 1] + ' ' + m.slice(0, 4), v: D.byMonth[m]}));
+  const secs = [{title: 'Spent so far in ' + D.year, note: D.n ? 'Entries dated in ' + D.year + ' up to today; money back takes off.' : '', lines: (byC.length > 1 ? byC : byM).length ? (byC.length > 1 ? byC : byM) : [{label: 'Nothing spent yet', text: ''}], total: {label: 'Spent so far', v: D.spent}}];
+  if (byC.length > 1 && byM.length) secs.push({title: 'By month', plain: true, lines: byM});
+  if (D.sched) secs.push({title: 'Scheduled', lines: [{label: 'Dated after today', sub: 'counts once its day comes', v: D.sched}]});
+  secs.push(D.budget == null ? {title: 'Yearly budget', lines: [{label: 'Not set for ' + D.year, sub: 'set it on the Discretionary tab', text: '—'}]}
+    : {title: 'Against the yearly budget', lines: [{label: D.year + ' budget', v: D.budget}, {label: 'Spent so far', v: -D.spent}], total: {label: D.left < 0 ? 'Over budget' : 'Left', v: D.left}});
+  if (D.year === now && D.budget != null) secs.push({title: 'Taken off liquid money and net worth', lines: [{label: 'Still to spend this year', sub: 'never below 0', v: D.reserve, k: 'w-liq'}]});
+  return {title: 'Discretionary ' + D.year, head: D.budget == null ? 'Spent so far' : 'Spent of ' + rs(D.budget), value: rs(D.spent), sections: secs,
+    btn: isEntry() ? null : {act: 'disc-set', id: D.year, label: D.budget == null ? 'Set yearly budget' : 'Change yearly budget'}};
+}
 function whyBuild(k) {
   if (!state.config) return null;
   const ai = k.indexOf('@'), at = ai < 0 ? '' : k.slice(ai + 1); if (ai >= 0) k = k.slice(0, ai);
@@ -5624,13 +5657,13 @@ function whyBuild(k) {
     if (unk) xs.push({label: 'Unlisted', sub: 'category no longer in Setup', v: unk, k: 'ov-unl' + sfx});
     return {title: 'Spent', head: cl, value: rs(T.exp), sections: [
       {title: 'By category', lines: xs.length ? xs : [{label: 'No spending in ' + cl, text: ''}], total: {label: 'Spent', v: T.exp}},
-      {title: 'Against the budget', lines: [{label: 'Budget', sub: 'all categories' + (cats.some(c => c.unplanned) ? ' · Discretionary has no budget' : ''), v: budgetTotal}, {label: 'Spent', v: -T.exp}],
-        total: {label: budgetTotal - T.exp >= 0 ? 'Left' : 'Over budget', v: budgetTotal - T.exp}}]};
+      {title: 'Against the budget', lines: [{label: 'Budget', sub: 'all categories' + (cats.some(c => c.unplanned) ? ' · Discretionary has its own yearly budget' : ''), v: budgetTotal}, {label: 'Spent', v: -T.exp}],
+        total: {label: budgetTotal - T.exp >= 0 ? 'Left' : 'Over budget', v: budgetTotal - T.exp}}].concat(discOutSec(T, X, list))};
   }
   if (kind === 'ov-saved' || kind === 'ov-rate') {
     const O = cycleOutlook(T, key), sv = O.saved;
     if (kind === 'ov-saved') return {title: 'Saved', head: cl, value: T.inc > 0 ? rs(sv) : '—', sections: [{title: savedTitle(O), lines: savedLines(T, O, sfx), total: {label: 'Saved', v: sv}},
-      {title: 'Not counted as spending', lines: [{label: 'Moved between accounts', sub: 'card bill payments, ATM cash, savings, loans', text: rs(T.trf)}]}]};
+      {title: 'Not counted as spending', lines: [{label: 'Moved between accounts', sub: 'card bill payments, ATM cash, savings, loans', text: rs(T.trf)}].concat(discOutSec(T, X, list).flatMap(x => x.lines))}]};
     return {title: 'Savings rate', head: cl, value: pct(T.inc > 0 ? sv / T.inc : null), sections: [{title: 'Saved ÷ income', lines: [
       {label: 'Saved', text: rs(sv), k: 'ov-saved' + sfx}, {label: 'Income', text: rs(T.inc), k: 'ov-inc' + sfx}], total: {label: 'Savings rate', text: T.inc > 0 ? rs(sv) + ' ÷ ' + rs(T.inc) + ' = ' + pct(sv / T.inc) : 'No income yet'}}]};
   }
@@ -5640,7 +5673,8 @@ function whyBuild(k) {
     const spent = sum(xs, t => t.refund ? -t.amount : t.amount), secs = [{title: 'Entries', lines: xs.length ? spendLines(xs, X) : [{label: 'No entries in ' + cl, text: ''}], total: {label: 'Spent', v: spent}}];
     const cb = c ? budgetOf(c, spent, key) : 0;
     if (c && !c.unplanned && cb > 0) secs.push({title: 'Against the budget', lines: [{label: 'Budget', sub: key < cycleKeyOf(todayStr()) && cb !== (+c.budget || 0) ? 'as it was in ' + cl + '; now ' + rs(+c.budget || 0) : '', v: cb}, {label: 'Spent', v: -spent}], total: {label: spent > cb ? 'Over budget' : 'Left', v: cb - spent}});
-    if (c && c.unplanned) secs.push({title: 'Budget', lines: [{label: 'No budget: spending outside the plan', sub: 'counts in Spent, adds nothing to the budget', text: rs(0)}]});
+    if (c && c.unplanned) { const yrs = [...new Set(xs.map(t => String(t.date).slice(0, 4)))].sort(), yr = yrs[yrs.length - 1] || todayStr().slice(0, 4), D = discYear(X, yr);
+      secs.push({title: 'Yearly budget', note: 'Discretionary counts against its yearly budget, not in this month’s Spent or Saved.', lines: [{label: yr + ': spent so far', sub: D.budget == null ? 'no yearly budget set' : 'of ' + rs(D.budget) + ' for the year', v: D.spent, k: 'disc-year:' + yr}]}); }
     return {title: c ? c.name : 'Unlisted', head: cl, value: rs(spent), sections: secs};
   }
   if (kind === 'ov-cash') { // more than one Cash account: added up
@@ -5653,7 +5687,7 @@ function whyBuild(k) {
       return {label: c.name, sub: (STATUS_WORD[st] || '') + (b > 0 && !c.unplanned ? ' · budget ' + rs(b) : ''), v, k: 'ov-cat:' + c.id + '@' + mk}; });
     return {title: ml, head: 'Saved', value: T2.inc > 0 ? rs(O.saved) : '—', sub: T2.inc > 0 ? pct(O.saved / T2.inc) + ' of income kept' : '', sections: [
       {title: savedTitle(O), lines: savedLines(T2, O, '@' + mk), total: {label: 'Saved', v: O.saved}},
-      {title: 'Where the money went', lines: bycat.length ? bycat : [{label: 'No spending', text: ''}], total: {label: 'Spent', v: T2.exp}}]};
+      {title: 'Where the money went', lines: bycat.length ? bycat : [{label: 'No spending', text: ''}], total: {label: 'Spent', v: T2.exp}}].concat(discOutSec(T2, X, X.byCycle[mk] || []))};
   }
   if (kind === 't-saved' || kind === 't-avg' || kind === 't-within') {
     const rows = trendRows(X, trendN()), closed = rows.filter(r => !r.open), span = rows.length + ' month' + (rows.length === 1 ? '' : 's');
@@ -5669,6 +5703,7 @@ function whyBuild(k) {
   if (kind === 'card') return whyCard(arg, X);
   const W0 = wealthCalc(X), G = wealthGroups(X), counted = W0.accts.filter(a => a.counted !== false && X.latest[a.id]);
   const left = {label: cycleLabel(W0.bl.key) + ' budget still to spend', sub: 'what each budgeted category has left', v: -W0.bl.left, k: 'w-left'};
+  const dyLine = W0.dy.budget == null ? null : {label: W0.dy.year + ' Discretionary still to spend', sub: 'yearly budget ' + rs(W0.dy.budget) + ' − spent ' + rs(W0.dy.spent) + (W0.dy.spent > W0.dy.budget ? ' · over, so nothing set aside' : ''), v: -W0.dy.reserve, k: 'disc-year'};
   if (kind === 'w-nw' || kind === 'w-liq') {
     const liqA = counted.filter(a => a.liquid && W0.val(a) >= 0), nonA = counted.filter(a => !a.liquid && W0.val(a) >= 0), neg = counted.filter(a => W0.val(a) < 0);
     const byK = {}; neg.forEach(a => { (byK[a.cls || 'Other'] = byK[a.cls || 'Other'] || []).push(a); });
@@ -5676,8 +5711,8 @@ function whyBuild(k) {
     if (W0.cardLs.length) liab.push({label: 'Credit cards', sub: W0.cardLs.length + ' cards · billed ' + rs(sum(W0.cardLs, L => L.dueNow)) + ' · next bills ' + rs(sum(W0.cardLs, L => L.nextSt ? L.nextSt.left : 0)), v: -W0.cardOwed, items: cardLines(W0, true)});
     const liqSec = {title: 'Liquid money', note: 'Liabilities are paid from liquid money, so they come off here.', lines: [
         {label: 'Liquid assets', sub: liqA.length + ' accounts usable within days', v: W0.liqAssets, items: liqA.map(a => acctLine(a, X))},
-        {label: 'Liabilities', sub: 'loans, money owed, credit cards', v: W0.debts, items: liab}, left], total: {label: 'Liquid money', v: W0.liquid}};
-    const nwSec = {title: 'Net worth', lines: [{label: 'Liquid money', sub: 'after liabilities and this month\'s budget', v: W0.liquid, k: 'w-liq'},
+        {label: 'Liabilities', sub: 'loans, money owed, credit cards', v: W0.debts, items: liab}, left].concat(dyLine ? [dyLine] : []), total: {label: 'Liquid money', v: W0.liquid}};
+    const nwSec = {title: 'Net worth', lines: [{label: 'Liquid money', sub: 'after liabilities and the budgets still to spend', v: W0.liquid, k: 'w-liq'},
         {label: 'Non-liquid assets', sub: nonA.length + ' accounts (FDs, bonds, retirement…)', v: W0.nonLiq, items: nonA.map(a => acctLine(a, X))}], total: {label: 'Net worth', v: W0.nw}};
     const out = W0.accts.filter(a => a.counted === false || !X.latest[a.id]).map(a => ({label: a.name, sub: a.counted === false ? 'marked not counted in Setup' : 'no balance recorded yet', text: X.latest[a.id] ? rs(X.latest[a.id].v) : '—', k: 'w-acct:' + a.id}));
     const secs = kind === 'w-nw' ? [nwSec, liqSec] : [liqSec];
@@ -5715,7 +5750,7 @@ function whyBuild(k) {
   }
   if (kind === 'w-left') {
     const bk = W0.bl.key, lines = W0.bl.rows.map(r => ({label: r.c.name, sub: `budget ${rs(r.b)} − spent ${rs(r.sp)}` + (r.sp > r.b ? ' · over, so nothing left' : ''), v: r.left, k: 'ov-cat:' + r.c.id + '@' + bk}));
-    return {title: 'Still to spend', head: cycleLabel(bk) + ' · taken off net worth', value: rs(W0.bl.left), sections: [{title: 'Left in each budgeted category', note: (cycleLabel(bk) !== cl ? 'This is always the current month, ' + cycleLabel(bk) + '. ' : '') + 'Discretionary has no budget, so nothing is set aside for it.', lines: lines.length ? lines : [{label: 'No budgets set', text: ''}], total: {label: 'Still to spend', v: W0.bl.left}}]};
+    return {title: 'Still to spend', head: cycleLabel(bk) + ' · taken off net worth', value: rs(W0.bl.left), sections: [{title: 'Left in each budgeted category', note: (cycleLabel(bk) !== cl ? 'This is always the current month, ' + cycleLabel(bk) + '. ' : '') + (W0.dy.budget == null ? 'Discretionary has no yearly budget yet, so nothing is set aside for it.' : 'Discretionary has its own yearly budget: ' + rs(W0.dy.reserve) + ' of it still to spend in ' + W0.dy.year + ' comes off separately.'), lines: lines.length ? lines : [{label: 'No budgets set', text: ''}], total: {label: 'Still to spend', v: W0.bl.left}}]};
   }
   if (kind === 'ov-net') { // Overview: banks − card bills − budget left
     const N = ovNet(X);
@@ -5724,6 +5759,7 @@ function whyBuild(k) {
       {title: 'Taken off', lines: [{label: 'Owed on credit cards', sub: 'billed plus not yet billed', v: -N.cards, k: cardList().length ? 'c-owed' : ''},
         {label: 'Budget still to spend', sub: cycleLabel(N.key) + ': left in each budgeted category', v: -N.left, k: 'w-left'}], total: {label: N.net < 0 ? 'Short by' : 'Left', v: N.net}}]};
   }
+  if (kind === 'disc-year') return whyDiscYear(X, arg || todayStr().slice(0, 4));
   if (kind === 'w-acct') return whyAcct(arg, X);
   if (kind === 'w-snap') {
     const run = {}; X.snaps.forEach(s => { if (s.date <= arg) for (const [id, v] of Object.entries(s.values || {})) if (typeof v === 'number') run[id] = owedVal(X.am[id], v); });
@@ -5857,7 +5893,7 @@ function chartCycles(rows, sel, W) {
 function chartMonth(X, key, W) {
   const {start, days} = cycleRange(key), e = elapsed(key), T = cycleTotals(X.byCycle[key], X), O = cycleOutlook(T, key);
   const daily = (k, n) => { const out = new Array(n).fill(0), st = cycleRange(k).start;
-    (X.byCycle[k] || []).forEach(t => { if (X.typeOf(t) !== 'Expense') return; const d = dayDiff(st, parseYmd(t.date)); if (d >= 0 && d < n) out[d] += t.refund ? -t.amount : t.amount; });
+    (X.byCycle[k] || []).forEach(t => { if (X.typeOf(t) !== 'Expense' || isDisc(t.cat, X.cm)) return; const d = dayDiff(st, parseYmd(t.date)); if (d >= 0 && d < n) out[d] += t.refund ? -t.amount : t.amount; });
     let c = 0; return out.map(v => (c += v)); };
   const cur = daily(key, days), pk = shiftKey(key, -1), prev = X.byCycle[pk] ? daily(pk, cycleRange(pk).days) : null;
   const upto = e.f >= 1 ? days : e.day; // days that have happened
@@ -5931,10 +5967,10 @@ function renderTrend(X) {
   const W0 = wealthCalc(X), nwPts = W0.series.map(p => ({k: cycleKeyOf(p.date), l: fmtDM(p.date), v: p.nw}));
   // Categories month by month: each cell coloured by how that month went against its budget.
   const cats = state.config.categories.filter(c => c.type === 'Expense');
-  const hrows = cats.map(c => ({c, cells: rows.map(r => { const v = r.T.byCat[c.id] || 0; return {r, v, st: catStatus(c, v, r.k)}; })})).filter(h => h.c.budget > 0 || h.cells.some(x => x.v));
+  const hrows = cats.map(c => ({c, cells: rows.map(r => { const v = r.T.byCat[c.id] || r.T.discByCat[c.id] || 0; return {r, v, st: catStatus(c, v, r.k)}; })})).filter(h => h.c.budget > 0 || h.cells.some(x => x.v));
   const heat = hrows.length ? `<div class="tscroll heatwrap"><table class="heat"><thead><tr><th>Category</th>${rows.map(r => { const lb = cycleLabel(r.k), i = lb.indexOf('-'); return `<th class="n${r.k === sel ? ' on' : ''}">${i > 0 ? `${lb.slice(0, i)}<span class="hy">${lb.slice(i)}</span>` : lb}</th>`; }).join('')}<th class="n">Average</th></tr></thead><tbody>
       ${hrows.map(h => { const cv = h.cells.filter(x => !x.r.open), avg = cv.length ? cv.reduce((a, x) => a + x.v, 0) / cv.length : null;
-        return `<tr><th scope="row">${esc(h.c.name)}<small>${h.c.unplanned ? 'unplanned' : h.c.budget > 0 ? rs(h.c.budget) + ' a month' : 'no budget'}${avg == null ? '' : `<span class="havg"> · avg ${rs(avg)}</span>`}</small></th>${h.cells.map(x => `<td class="n hc ${x.v ? x.st : 'zero'}${x.r.k === sel ? ' on' : ''}"${whyAttr('ov-cat:' + h.c.id + '@' + x.r.k)} title="${esc(h.c.name)}, ${cycleLabel(x.r.k)}: ${rs(x.v)}${x.st ? ', ' + STATUS_WORD[x.st].toLowerCase() : ''}">${x.v ? `<span class="hv">${rs(x.v)}</span>` : '—'}</td>`).join('')}<td class="n avg">${avg == null ? '—' : rs(avg)}</td></tr>`; }).join('')}
+        return `<tr><th scope="row">${esc(h.c.name)}<small>${h.c.unplanned ? 'yearly budget, not in Spent' : h.c.budget > 0 ? rs(h.c.budget) + ' a month' : 'no budget'}${avg == null ? '' : `<span class="havg"> · avg ${rs(avg)}</span>`}</small></th>${h.cells.map(x => `<td class="n hc ${x.v ? x.st : 'zero'}${x.r.k === sel ? ' on' : ''}"${whyAttr('ov-cat:' + h.c.id + '@' + x.r.k)} title="${esc(h.c.name)}, ${cycleLabel(x.r.k)}: ${rs(x.v)}${x.st ? ', ' + STATUS_WORD[x.st].toLowerCase() : ''}">${x.v ? `<span class="hv">${rs(x.v)}</span>` : '—'}</td>`).join('')}<td class="n avg">${avg == null ? '—' : rs(avg)}</td></tr>`; }).join('')}
     </tbody></table></div><div class="legend"><span><i class="sw cell good"></i>Within budget</span><span><i class="sw cell warn"></i>Running fast</span><span><i class="sw cell bad"></i>Over budget</span><span><i class="sw cell pur"></i>Outside the plan</span></div>` : '<div class="empty">No spending yet.</div>';
   paint($('#v-trend'), `${range}${hero}
     <section class="card"><div class="sec-h"><h2>Income and spending</h2><span class="hint">Tap a month</span></div>
@@ -5956,6 +5992,104 @@ document.addEventListener('click', ev => {
 /* ---------- Discretionary tab ----------
    Every entry in an unplanned category (Discretionary): no budget, but tracked here as well as in the month. */
 const discIds = () => state.config.categories.filter(c => c.unplanned && c.type === 'Expense').map(c => c.id);
+/* Item 3 (Dec 2026): Discretionary has a yearly budget, January to December (e.g. ₹2,00,000 for 2026).
+   - Kept point in time by year, like budgetHist: config.discHist = [{from: 'YYYY', v}]. A year uses the newest version
+     from that year or before, so setting 2026 also covers 2027 until you change it, and changing 2027 never changes
+     2026. A year with no version has no yearly budget (null).
+   - An entry counts toward the calendar year of its date (not the budget month). Tags stay labels.
+   - It leaves the month (cycleTotals): not in Spent, the month's budget or Saved. It has its own yearly spent so far
+     against the yearly budget (discYear), shown on Overview and on the Discretionary tab.
+   - Liquid money and net worth take off what is still to spend this year: max(0, yearly budget − spent so far).
+   - Bank, cash and cards move with each spend as before (moneyMoves, cardLedger). */
+const isDisc = (catId, cm) => { const c = cm && cm[catId]; return !!c && c.type === 'Expense' && !!c.unplanned; };
+const DISC_YEAR = /^\d{4}$/;
+function discBudget(year, cfg) {
+  const h = (((cfg || state.config) || {}).discHist || []).filter(x => x && DISC_YEAR.test(String(x.from)) && String(x.from) <= String(year) && isFinite(+x.v));
+  if (!h.length) return null;
+  h.sort((a, b) => String(a.from) < String(b.from) ? -1 : 1);
+  return Math.max(0, +h[h.length - 1].v);
+}
+// Setting a year's amount replaces that year's version and keeps every other year as it was.
+function discHistNext(hist, year, v) {
+  const out = (Array.isArray(hist) ? hist : []).filter(x => x && DISC_YEAR.test(String(x.from)) && String(x.from) !== String(year));
+  out.push({from: String(year), v: Math.max(0, Math.round(+v || 0))});
+  return out.sort((a, b) => a.from < b.from ? -1 : 1);
+}
+// A year's Discretionary: spent so far (entries dated in that year up to today; refunds take off), scheduled (dated
+// after today), the yearly budget, what is left, and the reserve (never below 0) that comes off liquid money.
+function discYear(X, year) {
+  const y = String(year), today = todayStr(), byCat = {}, byMonth = {};
+  let spent = 0, sched = 0, n = 0;
+  X.txns.forEach(t => {
+    if (!isDisc(t.cat, X.cm) || String(t.date).slice(0, 4) !== y) return;
+    const v = t.refund ? -t.amount : t.amount;
+    if (t.date > today) { sched += v; return; }
+    spent += v; n++; byCat[t.cat] = (byCat[t.cat] || 0) + v; const m = String(t.date).slice(0, 7); byMonth[m] = (byMonth[m] || 0) + v;
+  });
+  const budget = discBudget(y);
+  return {year: y, budget, spent: r2(spent), sched: r2(sched), n, byCat, byMonth, left: budget == null ? null : r2(budget - spent), reserve: budget == null ? 0 : Math.max(0, r2(budget - spent))};
+}
+
+// Item 3: how far through a calendar year today is (0 before it starts, 1 once it is over).
+const yearFrac = (year, today) => { const t = today || todayStr(), y = +year, now = +t.slice(0, 4); if (y < now) return 1; if (y > now) return 0;
+  return Math.min(1, (dayDiff(parseYmd(y + '-01-01'), parseYmd(t)) + 1) / ((y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365)); };
+// How a year is going: over (bad), ahead of the year's pace (warn), or fine (good). No yearly budget: no status.
+function discSt(D, today) {
+  if (D.budget == null) return '';
+  if (D.spent > D.budget + 0.5) return 'bad';
+  const f = yearFrac(D.year, today);
+  return f < 1 && D.spent > D.budget * Math.min(1, f + 0.05) + 0.5 ? 'warn' : 'good';
+}
+// Overview: one tile for this year's Discretionary (its categories no longer show in the month's tiles).
+function discTileHtml(X) {
+  if (!discIds().length) return '';
+  const D = discYear(X, todayStr().slice(0, 4)); if (D.budget == null && !D.n) return '';
+  const st = discSt(D), f = yearFrac(D.year), w = D.budget > 0 ? Math.min(D.spent / D.budget, 1) * 100 : (D.spent > 0 ? 100 : 0);
+  const note = D.budget == null ? 'no yearly budget yet' : st === 'bad' ? rs(D.spent - D.budget) + ' over ' + rs(D.budget) : rs(D.left) + ' left of ' + rs(D.budget);
+  return `<div class="htile"${whyAttr('disc-year')}><div class="hn"><span class="eav pur" aria-hidden="true"><svg class="ic"><use href="#c-spark"/></svg></span><span>Discretionary ${D.year}</span></div><div class="ha num fit">${rs(D.spent)}</div>
+    <div class="hb" role="img" aria-label="Discretionary ${D.year}: ${rs(D.spent)}${D.budget != null ? ' of ' + rs(D.budget) : ''}"><i class="${st || 'pur'}" style="width:${w}%"></i>${D.budget > 0 && f > 0 && f < 1 ? `<b class="pace" style="left:${(f * 100).toFixed(1)}%" title="Where you would be at an even pace through the year"></b>` : ''}</div>
+    <div class="hs ${st}">${sdot(st)}<span>${esc(note)} · this year</span></div></div>`;
+}
+// The Discretionary tab's top card: one year's budget, spent so far and left. The one place to set the yearly amount.
+function discYearHtml(X) {
+  const now = todayStr().slice(0, 4), ids = discIds();
+  const yrs = [...new Set(X.txns.filter(t => ids.includes(t.cat)).map(t => String(t.date).slice(0, 4)).concat([now, String(+now + 1)]))].filter(y => DISC_YEAR.test(y)).sort();
+  const year = yrs.includes(state.discYear) ? state.discYear : now, D = discYear(X, year), st = discSt(D), f = yearFrac(year), past = year < now, canEdit = !isEntry() && !past;
+  const w = D.budget > 0 ? Math.min(D.spent / D.budget, 1) * 100 : 0, editing = canEdit && state.discEdit === year;
+  const head = `<div class="sec-h"><h2>${esc(year)} yearly budget</h2><span class="hint">Discretionary · January to December</span></div>`;
+  const pick = yrs.length > 1 ? `<div class="dy-yrs" role="group" aria-label="Year">${yrs.map(y => `<button type="button" class="chipb" data-act="dy-year" data-y="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div>` : '';
+  const fig = D.budget == null
+    ? `<p class="hint" style="margin:0">No yearly budget for ${esc(year)}${past ? '.' : ' yet. Set what you can spend outside the monthly budget this year: it stays out of each month’s Spent and Saved, and what is left of it comes off liquid money and net worth.'} Spent so far: <b class="num">${rs(D.spent)}</b>.</p>`
+    : `<div class="dy-fig"${whyAttr('disc-year:' + year)}><span class="v num">${rs(D.spent)}</span><span class="hint">spent of ${rs(D.budget)}</span></div>
+      <div class="hb" role="img" aria-label="${rs(D.spent)} of ${rs(D.budget)}"><i class="${st}" style="width:${w}%"></i>${f > 0 && f < 1 ? `<b class="pace" style="left:${(f * 100).toFixed(1)}%" title="Where you would be at an even pace"></b>` : ''}</div>
+      <div class="hs ${st}">${sdot(st)}<span>${D.left < 0 ? rs(-D.left) + ' over budget' : rs(D.left) + ' left'}${year === now ? ' · ' + rs(D.reserve) + ' set aside in liquid money' : ''}${D.sched ? ' · ' + rs(D.sched) + ' scheduled' : ''}</span></div>`;
+  const ed = editing ? `<div class="dy-ed"><input id="dyIn" type="text" inputmode="numeric" value="${D.budget != null ? INR.format(D.budget) : ''}" aria-label="${esc(year)} yearly budget" placeholder="200000">
+      <button type="button" class="btn sm primary" data-act="dy-save" data-y="${year}">Save</button><button type="button" class="btn ghost sm" data-act="dy-cancel">Cancel</button></div>
+      <small class="hint">${(state.config.discHist || []).some(x => x && String(x.from) > year) ? 'Later years keep their own amounts.' : 'It also covers the years after, until you change it.'}</small>`
+    : canEdit ? `<div><button type="button" class="btn sm${D.budget == null ? ' primary' : ''}" data-act="dy-edit" data-y="${year}">${D.budget == null ? 'Set ' + year + ' budget' : 'Change'}</button></div>`
+    : past && D.budget != null ? '<small class="hint">A past year keeps the budget it had.</small>' : '';
+  return `<section class="card dyear">${head}${pick}${fig}${ed}</section>`;
+}
+function discEditOpen(year) {
+  state.discYear = String(year || todayStr().slice(0, 4)); state.discEdit = state.discYear;
+  if (location.hash !== '#disc') location.hash = '#disc'; else { renderDisc(ctx()); fitNums($('#v-disc')); }
+  setTimeout(() => { const i = $('#dyIn'); if (i) { i.focus(); i.select(); } }, 80);
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-act="dy-year"], [data-act="dy-edit"], [data-act="dy-cancel"], [data-act="dy-save"], [data-act="disc-set"]'); if (!b || !state.config) return;
+  const a = b.dataset.act;
+  if (a === 'disc-set') { closeWhy(); discEditOpen(b.dataset.id); return; }
+  if (a === 'dy-edit') { discEditOpen(b.dataset.y); return; }
+  if (a === 'dy-year') { state.discYear = b.dataset.y; state.discEdit = null; }
+  else if (a === 'dy-cancel') state.discEdit = null;
+  else if (a === 'dy-save') {
+    const y = b.dataset.y, v = parseSigned($('#dyIn') ? $('#dyIn').value : '');
+    if (v === null || isNaN(v) || v < 0) { toast('Type the yearly amount, like 200000.', 'bad'); return; }
+    if (!DISC_YEAR.test(String(y)) || y < todayStr().slice(0, 4)) return; // a past year keeps its budget
+    if (await ckConfig(cfg => { cfg.discHist = discHistNext(cfg.discHist, y, v); })) { state.discEdit = null; toast(y + ' Discretionary budget: ' + rs(Math.round(v))); }
+  }
+  renderDisc(ctx()); fitNums($('#v-disc'));
+});
 
 /* Discretionary tags: your own labels (e.g. Kashmir trip, Gold) to see what each kind of extra spending cost.
    Stored in the entry's Tag. When Discretionary is chosen, the entry form shows your tags as one-tap buttons. */
@@ -5979,9 +6113,10 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'eTag') discTagChips(); });
 function renderDisc(X) {
   const el = $('#v-disc'); if (!el) return;
-  const ids = discIds(), range = readPref().discRange === 'month' ? 'month' : 'all';
+  const ids = discIds(), range = ['month', 'year'].includes(readPref().discRange) ? readPref().discRange : 'all', yr = state.discYear && DISC_YEAR.test(state.discYear) ? state.discYear : todayStr().slice(0, 4);
   let list = X.txns.filter(t => ids.includes(t.cat));
   if (range === 'month') list = list.filter(t => cycleKeyOf(t.date) === state.cur);
+  else if (range === 'year') list = list.filter(t => String(t.date).slice(0, 4) === yr);
   const net = xs => xs.reduce((s, t) => s + (t.refund ? -t.amount : t.amount), 0), tagOf = t => (t.tag || '').trim();
   const tagTot = {}; list.forEach(t => { const k = tagOf(t) || '\u0000'; tagTot[k] = (tagTot[k] || 0) + (t.refund ? -t.amount : t.amount); });
   const ftag = state.discTag != null && (state.discTag === '' ? tagTot['\u0000'] != null : tagTot[state.discTag] != null) ? state.discTag : null;
@@ -5998,13 +6133,13 @@ function renderDisc(X) {
       <span class="damt num${t.refund ? ' rec' : ''}">${t.refund ? '+' + rs(t.amount) + '<small>received</small>' : rs(t.amount)}</span></button>`; };
   const body = Object.keys(groups).sort().reverse().map(k => { const g = groups[k], gp = g.filter(t => !t.refund).reduce((s, t) => s + t.amount, 0), gr = g.filter(t => t.refund).reduce((s, t) => s + t.amount, 0);
     return `<div class="dgrp"><div class="dgh"><span>${cycleLabel(k)}</span><span class="num">${rs(gp)}${gr ? `<small>${rs(gr)} received</small>` : ''}</span></div>${g.map(row).join('')}</div>`; }).join('');
-  paint(el, `<section class="card dtop">
-      <div class="dt-main"><span class="lbl">Discretionary ${range === 'month' ? 'in ' + cycleLabel(state.cur) : 'so far'}${ftag ? ' · ' + esc(ftag) : ftag === '' ? ' · no tag' : ''}</span><span class="v fit">${rs(paid - recd)}</span><span class="sub">spent outside the budget · ${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span></div>
+  paint(el, `${discYearHtml(X)}<section class="card dtop">
+      <div class="dt-main"><span class="lbl">Discretionary ${range === 'month' ? 'in ' + cycleLabel(state.cur) : range === 'year' ? 'in ' + yr : 'so far'}${ftag ? ' · ' + esc(ftag) : ftag === '' ? ' · no tag' : ''}</span><span class="v fit">${rs(paid - recd)}</span><span class="sub">spent outside the monthly budget · ${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span></div>
       <div class="dt-row"><div><span class="lbl">Paid</span><span class="v2 num">${rs(paid)}</span></div><div><span class="lbl">Received</span><span class="v2 num">${rs(recd)}</span></div></div></section>
-    <div class="dbar"><div class="seg" role="group" aria-label="Show"><button type="button" class="segb" data-act="d-range" data-v="all" aria-pressed="${range === 'all'}">All time</button><button type="button" class="segb" data-act="d-range" data-v="month" aria-pressed="${range === 'month'}">${cycleLabel(state.cur)}</button></div>
+    <div class="dbar"><div class="seg" role="group" aria-label="Show"><button type="button" class="segb" data-act="d-range" data-v="all" aria-pressed="${range === 'all'}">All time</button><button type="button" class="segb" data-act="d-range" data-v="year" aria-pressed="${range === 'year'}">${yr}</button><button type="button" class="segb" data-act="d-range" data-v="month" aria-pressed="${range === 'month'}">${cycleLabel(state.cur)}</button></div>
       <button type="button" class="btn primary sm" data-act="d-add">+ Add</button></div>${tagBar}
     <section class="card dlist"><div class="dhead"><span>Date</span><span>Description</span><span>Amount</span></div>
-      ${body || `<div class="empty">No discretionary spending ${range === 'month' ? 'in ' + cycleLabel(state.cur) : 'yet'}. Pick <b>Discretionary</b> when you add an entry, or tap + Add.</div>`}</section>`);
+      ${body || `<div class="empty">No discretionary spending ${range === 'month' ? 'in ' + cycleLabel(state.cur) : range === 'year' ? 'in ' + yr : 'yet'}. Pick <b>Discretionary</b> when you add an entry, or tap + Add.</div>`}</section>`);
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act="d-range"], [data-act="d-add"], [data-act="d-tag"]'); if (!b) return;
@@ -6770,9 +6905,10 @@ function dataCheck(X) {
   if (X._dc) return X._dc;
   const cfg = state.config, ok = new Set(cfg.checkOk || []), today = todayStr();
   const r = {card: cardCheck(X), base: dcBaseItems(X, ok, today), gone: dcGoneItems(X), roles: dcRoleList(cfg, ok), adj: dcAdjItems(X, ok, today), links: guessedLinks(cfg), phone: dcPhone(),
-    nolink: bankLinks(cfg).filter(b => !b.acct || b.dup), vstmt: cardList().filter(k => k.src === 'vault' && k.stmtAsk && +k.vStmt > 0)};
+    nolink: bankLinks(cfg).filter(b => !b.acct || b.dup), vstmt: cardList().filter(k => k.src === 'vault' && k.stmtAsk && +k.vStmt > 0),
+    disc: discIds().length && discBudget(today.slice(0, 4), cfg) == null && !ok.has('disc:' + today.slice(0, 4)) ? today.slice(0, 4) : ''}; // item 3
   r.cardN = r.card.length + r.base.length + r.adj.length + r.vstmt.length;
-  r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.nolink.length + r.phone.n;
+  r.n = r.cardN + r.gone.length + (r.roles.length ? 1 : 0) + r.links.length + r.nolink.length + r.phone.n + (r.disc ? 1 : 0);
   return (X._dc = dataCheck.last = r);
 }
 const DC_ROLE = {cardpay: 'Card bill payment', atm: 'ATM cash (bank to cash in hand)', invest: 'Investment', redeem: 'Money back from an investment', '': 'Other transfer'};
@@ -6780,6 +6916,13 @@ const dcFailText = c => c === 'offline' ? 'this phone was offline' : c === 'no_a
   : c === 'setup_needed' ? "the sheet's script isn't set up yet" : c === 'no_script' ? 'this app has no script address' : 'the sheet said “' + c + '”';
 function dcSec(title, hint, body) { return `<section class="card ck-wrap dcsec"><div class="sec-h"><h2>${esc(title)}</h2>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>${body}</section>`; }
 const dcItem = (t, w, f) => `<div class="ck-i"><div class="ck-t">${esc(t)}</div>${w ? `<div class="ck-w">${esc(w)}</div>` : ''}${f ? `<div class="ck-f">${f}</div>` : ''}</div>`;
+// Item 3: no Discretionary yearly budget for this year yet.
+function dcDiscHtml(r) {
+  if (!r.disc) return '';
+  return dcSec('Discretionary yearly budget', 'Discretionary spending stays out of each month and counts against a yearly budget. What is left of it comes off liquid money and net worth.',
+    `<div class="ck">${dcItem('No budget for ' + r.disc + ' yet', 'Until you set one, nothing is set aside for it.',
+      `<button class="btn sm primary" type="button" data-act="disc-set" data-id="${esc(r.disc)}">Set ${esc(r.disc)} budget</button><button class="btn ghost sm" type="button" data-act="ck-ok" data-key="disc:${esc(r.disc)}">Not this year</button>`)}</div>`);
+}
 function dcGoneHtml(r) {
   if (!r.gone.length) return '';
   const cfg = state.config, es = n => n + (n === 1 ? ' entry' : ' entries');
@@ -6845,7 +6988,7 @@ function renderCheck(X) {
   const r = dataCheck(X);
   paint(el, `<a class="hint" href="#setup">‹ Setup</a>
     <section class="card ck-wrap dchead"><div class="sec-h"><h2>Data check</h2><span class="hint">${r.n ? r.n + (r.n === 1 ? ' thing needs' : ' things need') + ' a look. Each fix is a tap you choose.' : 'Nothing needs a tap. Card baselines and this phone’s state are below.'}</span></div></section>
-    ${checkHtml(X)}${dcStmtHtml(r)}${cbHtml(X)}${dcAdjHtml(r)}${dcGoneHtml(r)}${dcRolesHtml(r)}${dcNoLinkHtml(r)}${dcLinksHtml(r)}${dcPhoneHtml(r.phone)}`);
+    ${checkHtml(X)}${dcStmtHtml(r)}${cbHtml(X)}${dcAdjHtml(r)}${dcGoneHtml(r)}${dcRolesHtml(r)}${dcNoLinkHtml(r)}${dcLinksHtml(r)}${dcDiscHtml(r)}${dcPhoneHtml(r.phone)}`);
 }
 // The link on Card bills: Card check, baselines and adjustments dated after today now live in Data check.
 function dcCardsHtml(X) {

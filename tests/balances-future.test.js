@@ -41,6 +41,6 @@ test('typed before a balance was recorded, but dated after it: never inside that
 
 test('month spending still counts scheduled entries in their month', () => {
   const Xc = run('2026-12-11', [e('a', '2026-12-08', 500), e('s', '2026-12-20', 2000)], bal('2026-12-05', 10000));
-  const T = X.load(X.read('index.html'), ['r2', 'isRedeem', 'rdCost', 'rdProfit', 'cycleTotals'], {}).cycleTotals(Xc.byCycle['2026-12'], Xc);
+  const T = X.load(X.read('index.html'), ['r2', 'isRedeem', 'rdCost', 'rdProfit', 'isDisc', 'cycleTotals'], {}).cycleTotals(Xc.byCycle['2026-12'], Xc);
   assert.equal(T.exp, 2500);
 });
