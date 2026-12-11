@@ -2794,10 +2794,12 @@ async function bootStore() {
   }
   keepStorage();
 }
+// The outbox (changes not yet in the sheet) is written first: the big cache can always be fetched again, the outbox
+// can't. A full store used to fail on the cache first and then lose the outbox too.
 function saveCache() {
-  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, last: Sync.last})); } catch (e) { storageFull(); }
   stampOps();
   try { localStorage.setItem(LS_OUT, JSON.stringify(Sync.outbox)); } catch (e) { storageFull(); }
+  try { localStorage.setItem(LS_CACHE, JSON.stringify({mine: Object.keys(state.mine || {}), config: state.config, cycles: state.cycles, balances: state.balances, cardfix: state.cardfix, rem: state.rem || null, last: Sync.last})); } catch (e) { storageFull(); }
 }
 // Every unsent change carries its own id (u), so a second window of the app on this phone can tell which changes it
 // has not seen yet and take them in, instead of overwriting them with its own list.

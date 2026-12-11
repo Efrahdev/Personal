@@ -84,14 +84,48 @@ function findFunction(src, name) {
   const end = matchClose(src, brace) + 1;
   return {start: m.index, end, text: src.slice(m.index, end)};
 }
+/* The whole statement `const name = ...;` (or let/var), with its position; null if the file has none. A declaration at
+   the start of a line (the page's top level) is preferred over one indented inside a function. */
+function findDecl(src, name) {
+  const re = new RegExp('(^|[\\s;{}(])(const|let|var)\\s+' + name.replace(/\$/g, '\\$') + '\\s*=(?!=)', 'gm');
+  let m, pick = null;
+  while ((m = re.exec(src))) {
+    const start = m.index + m[1].length;
+    if (!pick) pick = start;
+    if (start === 0 || src[start - 1] === '\n') { pick = start; break; }
+  }
+  if (pick === null) return null;
+  const end = statementEnd(src, src.indexOf('=', pick) + 1);
+  return {start: pick, end, text: src.slice(pick, end)};
+}
+// From i, the index just after the ';' that ends the statement (brackets, strings, comments and regexes skipped).
+function statementEnd(src, i) {
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e; continue; }
+    if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 1; continue; }
+    if (c === '"' || c === "'") { i = skipString(src, i) - 1; continue; }
+    if (c === '`') { i = skipTemplate(src, i) - 1; continue; }
+    if (c === '/' && regexAllowed(src, i)) { i = skipRegex(src, i) - 1; continue; }
+    if (PAIRS[c]) { i = matchClose(src, i); continue; }
+    if (c === ';') return i + 1;
+  }
+  return i;
+}
+function decl(src, name) {
+  const d = findDecl(src, name);
+  if (!d) throw new Error(`declaration ${name} not found`);
+  return d.text;
+}
 function fn(src, name) {
   const f = findFunction(src, name);
   if (!f) throw new Error(`function ${name} not found`);
   return f.text;
 }
-/* Runs the named functions in a fresh vm context (sandbox = the globals they need) and returns them by name. */
+/* Runs the named functions (or top-level const/let/var declarations, in the order given) in a fresh vm context
+   (sandbox = the globals they need) and returns them by name. */
 function load(src, names, sandbox = {}) {
-  const code = names.map(n => fn(src, n)).join('\n') + `\n;({${names.join(', ')}})`;
+  const code = names.map(n => findFunction(src, n) ? fn(src, n) : decl(src, n)).join('\n') + `\n;({${names.join(', ')}})`;
   return vm.runInNewContext(code, sandbox, {filename: 'extracted.js'});
 }
 /* The text with the given functions cut out (for "nothing outside the helper" checks). */
@@ -101,4 +135,4 @@ function without(src, names) {
   return out;
 }
 
-module.exports = {ROOT, read, findFunction, fn, load, without, matchClose};
+module.exports = {ROOT, read, findFunction, findDecl, fn, decl, load, without, matchClose};
