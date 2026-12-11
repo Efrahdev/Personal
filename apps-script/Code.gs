@@ -54,8 +54,8 @@ var E = {id: 0, date: 1, cycle: 2, type: 3, catName: 4, amount: 5, acctName: 6, 
 var CHUNK = 40000; // characters per Config cell
 /* P3.1: this file's version. Every reply carries it as gs (out()), so the app knows when the pasted script is older than
    it needs and says "paste the new Code.gs". Raise it whenever the app needs something new from the script:
-   1 (Phase 3) the version check itself. */
-var GS_VERSION = 1;
+   1 (Phase 3) the version check itself · 2 reminder problems come back in remErrors. */
+var GS_VERSION = 2;
 // The app address for emailed links is a Script Property now: appUrl(), in the Step 0 section at the end.
 var LINK_MINUTES = 30;
 
@@ -84,7 +84,7 @@ function doPost(e) {
     var who = authorise(ss, req);
     if (!who.ok) return out(who);
     if (req.contacts) return out(contactsSync(req.contacts, who.user)); // Contacts page: its own spreadsheet, nothing else
-    var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], role = who.user.role, killErr = '', restore = null;
+    var ops = Array.isArray(req.ops) ? req.ops : [], vaultOps = [], noteErrors = [], remErrors = [], role = who.user.role, killErr = '', restore = null;
     var rev = props.getProperty('REV') || '';
     if (!ops.length && req.since && rev && req.since === rev && !req.vault && !(Array.isArray(req.noteIds) && req.noteIds.length) && !who.session)
       return out({ok: true, same: true, rev: rev, me: who.user, at: Date.now(), lastBackup: role === 'Entry' ? undefined : lastBackup(props)});
@@ -99,7 +99,7 @@ function doPost(e) {
       if (op.t === 'signout') { if (req.session) PropertiesService.getScriptProperties().deleteProperty('sess:' + req.session); return out({ok: true, signedOut: true}); }
       if (op.t === 'adduser' || op.t === 'deluser') { userOp(ss, op, who.user); continue; }
       if (op.t === 'vput' || op.t === 'vdel') { vaultOps.push(op); continue; }
-      if (REM_OPS[op.t]) { try { remOp(ss, props, op, who.user); } catch (x) { Logger.log('reminders: ' + x); } continue; }
+      if (REM_OPS[op.t]) { try { remOp(ss, props, op, who.user); } catch (x) { remErrors.push(remErr(op, x)); } continue; } // P3.2: the app is told
       if (op.t === 'replace') { restore = replaceAll(ss, op); continue; } // the app is told how it went (reply.restore)
       if (op.t === 'cbase' || op.t === 'cbasedel') { baseOp(ss, op, who.user); continue; } // card baselines (never from an entry link: see ENTRY_OPS)
       if (op.t === 'nput' || op.t === 'ndel' || op.t === 'ndelall' || op.t === 'nmeta') { try { noteOp(ss, op, who.user); } catch (x) { noteErrors.push({id: (op.note || op).id, error: String(x && x.message || x)}); } continue; }
@@ -109,7 +109,7 @@ function doPost(e) {
     if (ops.length) { SpreadsheetApp.flush(); rev = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); props.setProperty('REV', rev); }
     if (!rev) { rev = Date.now().toString(36); props.setProperty('REV', rev); }
     // remOnly: the service worker sent a snooze from a notification; it needs nothing back but the reminders.
-    if (req.remOnly) return out({ok: true, rev: rev, rem: readRem(ss)});
+    if (req.remOnly) return out({ok: true, rev: rev, rem: readRem(ss), remErrors: remErrors.length ? remErrors : undefined});
     // lite: the app only wants notes (their list or text), so the budget data is not read or sent. Much faster.
     var lite = !!req.lite && !ops.length;
     var reply = {ok: true, applied: ops.length, rev: rev, me: who.user, at: Date.now()};
@@ -127,6 +127,7 @@ function doPost(e) {
       reply.people = notePeople(ss).map(function (p) { return {id: p.id, name: p.name, me: p.key === noteOwner(who.user)}; });
     } catch (x) { delete reply.notes; delete reply.notesV; noteErrors.push({id: '', error: String(x && x.message || x)}); }
     if (noteErrors.length) reply.noteErrors = noteErrors;
+    if (remErrors.length) reply.remErrors = remErrors;
     if (Array.isArray(req.noteIds) && req.noteIds.length) { try { reply.noteBodies = noteBodies(ss, req.noteIds, who.user); } catch (x) { reply.noteErrors = (reply.noteErrors || []).concat([{id: '', error: String(x && x.message || x)}]); } }
     return out(reply);
   } catch (err) {
@@ -873,6 +874,16 @@ function selfTest() {
    - Web Push needs the message signed (VAPID, ES256 on the P-256 curve). Apps Script has no tool for that, so it is done
      below in plain JavaScript. The private key never leaves Script Properties. */
 var REM_OPS = {remput: 1, remst: 1, pushsub: 1, pushdel: 1, pushtest: 1};
+/* P3.2: a reminder change that fails is no longer hidden. Each problem goes back in the reply's remErrors as
+   {t, u, error, retry}: u is the change's own id from the app; retry is true when sending it again may work (the sheet
+   was busy, say) and false when the script refused it for a reason that won't change. */
+var REM_CELL_MAX = 49000; // a sheet cell holds 50,000 characters
+function remRefuse(msg) { var e = new Error(msg); e.refused = true; throw e; }
+function remErr(op, x) {
+  var msg = String(x && x.message || x);
+  Logger.log('reminders: ' + op.t + ': ' + msg);
+  return {t: String(op.t || ''), u: String(op.u || '').slice(0, 60), error: msg.slice(0, 300), retry: !(x && x.refused)};
+}
 var REM_WINDOW_H = 72, REM_KEEP_DAYS = 45, REM_HOURS = [9, 15, 21];
 
 function readRem(ss) {
@@ -888,6 +899,7 @@ function remClean(o) {
 function writeRem(ss, rem) {
   remPrune(rem);
   var sh = ss.getSheetByName('Config'), r = rows(sh), s = JSON.stringify(rem);
+  if (s.length > REM_CELL_MAX) remRefuse('The reminders list is too long for one cell of the sheet (' + s.length + ' characters). Delete some old reminders and try again.');
   for (var i = 0; i < r.length; i++) if (String(r[i][0]) === 'reminders') { sh.getRange(i + 2, 2).setNumberFormat('@').setValue(s); return; }
   sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setNumberFormat('@').setValues([['reminders', s, 'Reminders and what you did with them. Set them in the app.']]);
 }
@@ -913,20 +925,21 @@ function remOp(ss, props, op, user) {
     if (Array.isArray(op.auto)) rem.auto = op.auto.slice(0, 100).map(remItem).filter(function (x) { return x.id && x.due; });
     writeRem(ss, rem);
   } else if (op.t === 'remst') {
-    var key = remStr(op.key, 200); if (!key) return;
+    var key = remStr(op.key, 200); if (!key) remRefuse('This reminder change names no reminder.');
     var rm = readRem(ss);
     if (!op.v) delete rm.st[key];
     else { var v = {}; ['done', 'dis', 'snooze'].forEach(function (k) { if (+op.v[k] > 0) v[k] = +op.v[k]; }); if (op.v.paid) v.paid = remStr(op.v.paid, 60); rm.st[key] = v; }
     writeRem(ss, rm);
   } else if (op.t === 'pushsub') {
-    var sub = op.sub || {}; if (!/^https:\/\/[^\s/]+\//.test(String(sub.endpoint || ''))) return;
+    var sub = op.sub || {}; if (!/^https:\/\/[^\s/]+\//.test(String(sub.endpoint || ''))) remRefuse("This phone's alert address is not one the script can use.");
     var list = pushSubs(props).filter(function (x) { return x.endpoint !== sub.endpoint; });
     list.unshift({endpoint: String(sub.endpoint), who: String((user && user.email) || ''), at: Date.now()});
     props.setProperty('PUSH_SUBS', JSON.stringify(list.slice(0, 8)));
   } else if (op.t === 'pushdel') {
     props.setProperty('PUSH_SUBS', JSON.stringify(pushSubs(props).filter(function (x) { return x.endpoint !== op.endpoint; })));
   } else if (op.t === 'pushtest') {
-    pushAll(props);
+    var n = pushSubs(props).length; if (!n) remRefuse('No phone has alerts turned on yet, so the test went nowhere.');
+    var res = pushAll(props); if (!res.sent) remRefuse('The test alert could not reach any phone (' + res.failed + ' tried).');
   }
 }
 function pushSubs(props) { try { var l = JSON.parse(props.getProperty('PUSH_SUBS') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }

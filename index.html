@@ -2735,7 +2735,7 @@ function apiUrl() { return NB.live ? API_URL : NB.okApi(Sync.api) ? Sync.api : '
 /* P3.1: the sheet's script says its version in every reply (gs; an older Code.gs sends none, which counts as 0). The app
    needs GS_NEED: below it, a banner asks for the new Code.gs, and each newer kind of change is sent the old way, which
    every script understands (gsHas). Sync.gs is -1 until the first reply. */
-const GS_NEED = 1;
+const GS_NEED = 2;
 const gsHas = v => Sync.gs >= v;
 const gsOld = () => Sync.gs >= 0 && Sync.gs < GS_NEED;
 const isEntry = () => !!(Sync.me && Sync.me.role === 'Entry');
@@ -2938,6 +2938,7 @@ async function flush() {
     const wire = sent.map(o => o && o.t === 'txn' && o.txn && o.txn.inv ? Object.assign({}, o, {txn: Object.assign({}, o.txn, {card: INV_PFX + o.txn.inv})}) : o);
     const j = await call(wire, quick ? {since: Sync.rev} : {});
     Sync.outbox.splice(0, sent.length); Sync.inFlight = 0;
+    const back = remRetry(j.remErrors, sent); if (back.length) Sync.outbox.unshift(...back); // P3.2
     takeReply(j);
     if (sent.some(o => o && o.t === 'replace')) restoreDone(j.restore);
     Sync.outbox.forEach(applyLocal); // changes made while this request was in flight
@@ -2954,6 +2955,24 @@ async function flush() {
   render();
   if (Sync.again || (Sync.outbox.length && !Sync.err)) setTimeout(flush, 300);
   else if (Sync.outbox.length) { clearTimeout(Sync.timer); Sync.timer = setTimeout(flush, 15000); }
+}
+/* P3.2: reminder changes the script could not save come back in remErrors ({t, u, error, retry}). Each problem is shown
+   once. A change the script refused for a reason that won't change is dropped; one that may work later (the sheet was
+   busy) goes back to the front of the outbox, at most 3 times. Returns the changes to send again. */
+const REM_TRIES = 3, remErrSeen = new Set();
+function remRetry(errs, sent) {
+  if (!Array.isArray(errs) || !errs.length) return [];
+  const back = [], say = [];
+  errs.forEach(e => {
+    if (!e) return;
+    const op = e.u ? sent.find(o => o && o.u === e.u) : null;
+    const again = !!(e.retry && op && (op.tries || 0) + 1 < REM_TRIES);
+    if (again) { op.tries = (op.tries || 0) + 1; back.push(op); }
+    const k = (e.u || e.t) + '|' + e.error;
+    if (!remErrSeen.has(k)) { remErrSeen.add(k); say.push(String(e.error || 'unknown problem') + (again ? ' It will be tried again.' : '')); }
+  });
+  if (say.length) toast((say.length === 1 ? "A reminder change wasn't saved: " : say.length + " reminder changes weren't saved: ") + say.join(' '), 'bad', 9000);
+  return back;
 }
 // How a restore went (Code.gs replaceAll). The sheet's reply already holds its data: restored, or as it was.
 function restoreDone(r) {
