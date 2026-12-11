@@ -368,6 +368,7 @@ html.vt-layer::view-transition-old(root),html.vt-layer::view-transition-new(root
 .tcheck[data-state="some"] .bx svg.dash{opacity:1}
 .tcheck .tc{flex:1}
 .tcheck small{font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.dsec{margin:20px 2px 0;font-size:calc(13px*var(--fs,1));font-weight:600;letter-spacing:.02em;color:var(--muted)}
 .dgroup{margin-top:12px;border-radius:14px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
 .dgroup .dh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 12px;border-bottom:1px solid var(--line);font-size:calc(12.5px*var(--fs,1));color:var(--muted)}
 .dgroup .dr{display:flex;align-items:center;gap:12px;padding:10px 8px 10px 12px;border-top:1px solid var(--line)}
@@ -690,6 +691,24 @@ function fmtPhone(raw){
 }
 function tollGroup(n){const g=[n.slice(0,4)];let i=4;while(n.length-i>4){g.push(n.slice(i,i+3));i+=3}if(i<n.length)g.push(n.slice(i));return g.join(' ')}
 const phoneKey=v=>{const d=digits(v);return d.length>=7?d.slice(-10):''};
+// [country code, national number], read the way fmtPhone reads it; null for short codes, extensions and the like.
+function phoneParts(raw){
+  const v=String(raw||'').trim().replace(/^tel:/i,'');
+  if(!v||/[a-z,;#*]/i.test(v))return null;
+  let d=v.replace(/[^\d+]/g,'');let plus=d.startsWith('+');d=d.replace(/\+/g,'');
+  if(!plus&&d.startsWith('00')){plus=true;d=d.slice(2)}
+  if(!plus){
+    const cc=myCC();
+    if(cc==='91'&&/^1[0-9]{9,12}$/.test(d))return['91',d];
+    if(d.length<7||!cc)return null;
+    if(!(!d.startsWith('0')&&d.startsWith(cc)&&d.length>=11&&d.length-cc.length>=9))d=cc+d.replace(/^0+/,'');
+  }
+  if(d.length<8||d.length>15)return null;
+  return splitCC(d);
+}
+// One person's own number: any number abroad, and in India a 10-digit mobile (6 to 9). Indian landlines, toll-free
+// and short numbers are often a whole office's, so they never link contacts for Merge all.
+function personalNumber(raw){const p=phoneParts(raw);return !!p&&(p[0]!=='91'||/^[6-9]\d{9}$/.test(p[1]))}
 
 /* ---------- model ---------- */
 const str=(v,n)=>String(v??'').trim().slice(0,n);
@@ -1146,14 +1165,51 @@ async function saveMany(items){const now=Date.now();const lines=[];const cs=item
 
 /* ---------- duplicates ---------- */
 let dupIgnore=new Set();
+/* Duplicate groups, three kinds:
+   merge  every contact shares a mobile number or an email directly with every other one. Only these go in Merge all.
+   review linked only by a landline, a number or email saved on 3 or more contacts, or a chain through different
+          contacts: shown to check one at a time, never merged automatically.
+   name   the same name and nothing else: a separate list, never merged automatically. */
 function dupGroups(){
-  const cs=live(),parent=new Map(cs.map(c=>[c.id,c.id]));
-  const find=x=>{while(parent.get(x)!==x){parent.set(x,parent.get(parent.get(x)));x=parent.get(x)}return x};
-  const seen=new Map(),why=new Map(),strong=new Set();
-  const add=(k,id,reason)=>{if(k.length<2)return;if(seen.has(k)){const o=seen.get(k);const a=find(o),b=find(id);if(a!==b)parent.set(b,a);if(!why.has(o))why.set(o,reason);if(!why.has(id))why.set(id,reason);if(reason!=='Same name'){strong.add(o);strong.add(id)}}else seen.set(k,id)};
-  for(const c of cs){for(const p of c.phones)add('p'+phoneKey(p.value),c.id,'Same number');for(const e of c.emails)add('e'+e.value.trim().toLowerCase(),c.id,'Same email');const n=norm(c.name).replace(/\s+/g,' ').trim();if(n.split(' ').length>=2)add('n'+n,c.id,'Same name')}
-  const groups=new Map();for(const c of cs){const r=find(c.id);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(c)}
-  return[...groups.values()].filter(g=>g.length>1).map(g=>{g.sort((a,b)=>a.createdAt-b.createdAt);const st=g.some(c=>strong.has(c.id));return{ids:g.map(c=>c.id).sort().join('|'),items:g,strong:st,reason:st?(g.map(c=>why.get(c.id)).find(r=>r&&r!=='Same name')||'Same number'):'Same name only, check before merging'}}).filter(g=>!dupIgnore.has(g.ids)).sort((a,b)=>collator.compare(disp(a.items[0]),disp(b.items[0])));
+  const cs=live(),keys=new Map();
+  const add=(k,id,type,personal)=>{if(k.length<2)return;let e=keys.get(k);if(!e)keys.set(k,e={type,ids:[],personal:true});if(!e.ids.includes(id))e.ids.push(id);if(!personal)e.personal=false};
+  for(const c of cs){
+    for(const p of c.phones)add('p'+phoneKey(p.value),c.id,'p',personalNumber(p.value));
+    for(const e of c.emails)add('e'+e.value.trim().toLowerCase(),c.id,'e',true);
+    const n=norm(c.name).replace(/\s+/g,' ').trim();if(n.split(' ').length>=2)add('n'+n,c.id,'n',false);
+  }
+  const uf=()=>{const p=new Map(),f=x=>{if(!p.has(x))p.set(x,x);while(p.get(x)!==x){p.set(x,p.get(p.get(x)));x=p.get(x)}return x};return{f,u:(a,b)=>{const A=f(a),B=f(b);if(A!==B)p.set(B,A)},ids:()=>[...p.keys()]}};
+  const S=uf(),W=uf(),N=uf(),adj=new Map(),edge=new Map(),weakWhy=new Map();
+  const pair=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+  for(const e of keys.values()){
+    if(e.ids.length<2)continue;
+    if(e.type==='n'){for(const id of e.ids.slice(1))N.u(e.ids[0],id);continue}
+    if(e.personal&&e.ids.length===2){
+      const[a,b]=e.ids;S.u(a,b);
+      for(const[x,y]of[[a,b],[b,a]]){if(!adj.has(x))adj.set(x,new Set());adj.get(x).add(y)}
+      const pk=pair(a,b);edge.set(pk,(edge.get(pk)||'')+e.type);
+    }else{
+      for(const id of e.ids.slice(1))W.u(e.ids[0],id);
+      const r=e.ids.length>=3?`${e.type==='p'?'Number':'Email'} saved on ${e.ids.length} contacts`:'Same landline or office number';
+      for(const id of e.ids)if(!weakWhy.has(id))weakWhy.set(id,r);
+    }
+  }
+  const comps=u=>{const m=new Map();for(const id of u.ids()){const r=u.f(id);if(!m.has(r))m.set(r,[]);m.get(r).push(id)}return[...m.values()].filter(g=>g.length>1)};
+  const out=[],mergeSets=[];
+  for(const g of comps(S)){
+    const clique=g.every((a,i)=>g.every((b,j)=>i===j||adj.get(a).has(b)));
+    if(clique){
+      const types=g.flatMap((a,i)=>g.slice(i+1).map(b=>edge.get(pair(a,b))||'')).join('');
+      out.push({kind:'merge',ids:g,reason:!types.includes('e')?'Same number':!types.includes('p')?'Same email':'Same number or email'});mergeSets.push(new Set(g));
+    }else out.push({kind:'review',ids:g,reason:'Linked through different numbers or emails, check before merging'});
+  }
+  const covered=g=>mergeSets.some(s=>g.every(id=>s.has(id)));
+  for(const g of comps(W))if(!covered(g))out.push({kind:'review',ids:g,reason:(weakWhy.get(g.find(id=>weakWhy.has(id)))||'Shared number')+', check before merging'});
+  for(const g of comps(N))if(!covered(g))out.push({kind:'name',ids:g,reason:'Same name only, check before merging'});
+  const byId=new Map(cs.map(c=>[c.id,c])),seenIds=new Set(),order={merge:0,review:1,name:2};
+  return out.map(g=>{const items=g.ids.map(id=>byId.get(id)).sort((a,b)=>a.createdAt-b.createdAt);return{ids:[...g.ids].sort().join('|'),items,strong:g.kind==='merge',kind:g.kind,reason:g.reason}})
+    .filter(g=>!dupIgnore.has(g.ids)&&!seenIds.has(g.ids)&&seenIds.add(g.ids)) // the same contacts twice: the first kind listed wins
+    .sort((a,b)=>order[a.kind]-order[b.kind]||collator.compare(disp(a.items[0]),disp(b.items[0])));
 }
 const richness=c=>c.phones.length*3+c.emails.length*2+c.tags.length+(c.name?2:0)+(c.notes?1:0);
 const nameWords=n=>norm(n).replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
@@ -1190,9 +1246,13 @@ async function mergeGroups(groups){
 }
 function dupsHTML(){
   const gs=dupGroups(),sg=gs.filter(g=>g.strong).length;
-  const inner=gs.length?gs.map(g=>`<div class="dgroup"><div class="dh"><span>${esc(g.reason)} · ${g.items.length} contacts</span><button class="textbtn" style="min-height:32px;font-size:calc(13px*var(--fs,1))" data-dg="ignore" data-ids="${esc(g.ids)}">Not duplicates</button></div>${g.items.map(c=>`<div class="dr">${av(c)}<div class="k"><b>${esc(disp(c))}</b><span>${esc([...c.phones.map(p=>p.value),...c.emails.map(e=>e.value)].join(' · ')||'No number')}</span></div><button class="mi" data-dg="del" data-id="${esc(c.id)}" aria-label="Delete ${esc(disp(c))}">${I.trash}</button></div>`).join('')}<div class="df"><button class="btn sm primary" data-dg="merge" data-ids="${esc(g.ids)}">${I.merge}Merge into one</button></div></div>`).join('')
+  const card=g=>`<div class="dgroup"><div class="dh"><span>${esc(g.reason)} · ${g.items.length} contacts</span><button class="textbtn" style="min-height:32px;font-size:calc(13px*var(--fs,1))" data-dg="ignore" data-ids="${esc(g.ids)}">Not duplicates</button></div>${g.items.map(c=>`<div class="dr">${av(c)}<div class="k"><b>${esc(disp(c))}</b><span>${esc([...c.phones.map(p=>p.value),...c.emails.map(e=>e.value)].join(' · ')||'No number')}</span></div><button class="mi" data-dg="del" data-id="${esc(c.id)}" aria-label="Delete ${esc(disp(c))}">${I.trash}</button></div>`).join('')}<div class="df"><button class="btn sm primary" data-dg="merge" data-ids="${esc(g.ids)}">${I.merge}Merge into one</button></div></div>`;
+  const sec=(kind,title,sub)=>{const l=gs.filter(g=>g.kind===kind);return l.length?`<h3 class="dsec">${esc(title)} · ${l.length}</h3>${sub?`<p class="note">${esc(sub)}</p>`:''}${l.map(card).join('')}`:''};
+  const inner=gs.length?sec('merge','Same mobile number or email','')
+      +sec('review','Check before merging','They share a landline, a number or email that 3 or more contacts have, or are linked only through other contacts. An office number often is.')
+      +sec('name','Same name only','Different people can have the same name.')
     :`<div class="empty"><div class="eic">${I.check}</div><h2>No duplicates</h2><p>Every contact has its own numbers and emails.</p></div>`;
-  return `<div class="lin"><div class="lbar"><button class="ibtn" data-dg="close" aria-label="Back">${I.back}</button><h2>Duplicates</h2><span style="width:38px"></span></div>${sg?`<button class="btn primary" style="width:100%;margin-top:4px" data-dg="mergeall">${I.merge}Merge all ${sg} with the same number or email</button>`:''}${gs.length?`<p class="note">The contact with the most detail wins and keeps the fullest name. Every number, email and tag is kept, and the other names are saved in the notes. Contacts that only share a name are never merged automatically; merge or delete those one at a time below.</p>`:''}${inner}</div>`;
+  return `<div class="lin"><div class="lbar"><button class="ibtn" data-dg="close" aria-label="Back">${I.back}</button><h2>Duplicates</h2><span style="width:38px"></span></div>${sg?`<button class="btn primary" style="width:100%;margin-top:4px" data-dg="mergeall">${I.merge}Merge all ${sg} with the same number or email</button>`:''}${gs.length?`<p class="note">The contact with the most detail wins and keeps the fullest name. Every number, email and tag is kept, and the other names are saved in the notes. Merge all only merges contacts that each share a mobile number or an email with all the others. The rest are never merged automatically; merge or delete those one at a time below.</p>`:''}${inner}</div>`;
 }
 function openDuplicates(){openLayer('dups',()=>{$('#dups').innerHTML=dupsHTML()})}
 $('#dups').addEventListener('click',async e=>{
