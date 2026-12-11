@@ -1,6 +1,6 @@
 {
-  "name": "Budget TEST",
-  "short_name": "Budget TEST",
+  "name": "New Budget",
+  "short_name": "New Budget",
   "description": "Household budget, credit cards and net worth, synced to Google Sheets.",
   "id": "./",
   "start_url": "./",

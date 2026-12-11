@@ -32,20 +32,13 @@ function nbNames(path) {
 }
 var NB = nbNames(location.pathname);
 function nbMark(doc, title) {
-  /* Step 0 (Dec 2026): an amber TEST COPY ribbon (and a TEST title) on every screen of the test copy, so it is never
-     taken for the live app. Never called on /budget/. Keep this function the same in index.html, contacts/index.html
-     and reader/js/boot.js (tests/isolation.test.js checks it). */
+  /* Step 0 (Dec 2026), renamed 11 Dec 2026: on New Budget (the parallel copy) every screen shows the New Budget name,
+     in the tab title and the home-screen name. No ribbon: the green theme and the name tell it apart from the live app.
+     Never called on /budget/. Keep this function the same in index.html, contacts/index.html and reader/js/boot.js
+     (tests/isolation.test.js checks it). */
   if (title) doc.title = title;
-  var add = function () {
-    if (!doc.body || doc.getElementById('nbRibbon')) return;
-    var m = title && doc.querySelector ? doc.querySelector('meta[name="apple-mobile-web-app-title"]') : null;
-    if (m) m.setAttribute('content', title);
-    var r = doc.createElement('div');
-    r.id = 'nbRibbon'; r.textContent = 'TEST COPY';
-    r.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#f59e0b;color:#1c1300;font:700 11px/18px system-ui,sans-serif;letter-spacing:.08em;padding:0 10px;border-radius:0 0 6px 6px;box-shadow:0 1px 3px rgba(0,0,0,.35)';
-    doc.body.appendChild(r);
-  };
-  if (doc.body) add(); else doc.addEventListener('DOMContentLoaded', add);
+  var m = title && doc.querySelector ? doc.querySelector('meta[name="apple-mobile-web-app-title"]') : null;
+  if (m) m.setAttribute('content', title);
 }
 </script>
 <script>/* the budget app's Text size, typeface and day/night choice, before the first paint */
@@ -56,37 +49,37 @@ try{if(localStorage.getItem(NB.bt+'hand')==='left')h.classList.add('hand-left')}
 try{var L=JSON.parse(localStorage.getItem(NB.bc+'look')||'{}')||{};if(L.density==='comfy')h.dataset.density='comfy';if(L.fam&&/^[\w "',-]+$/.test(L.fam)){h.style.setProperty('--f-body',L.fam+',system-ui,sans-serif');if(L.css&&/^[\w+:,.;@]+$/.test(L.css))document.write('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family='+L.css+'&display=swap">')}}catch(e){}
 try{if(window.parent!==window&&window.parent.location.origin===location.origin)h.classList.add('embedded')}catch(e){}})();
 // Step 0: on its own a test copy's Contacts gets the ribbon; inside the budget app, the app's own ribbon shows.
-if (!NB.live && !document.documentElement.classList.contains('embedded')) nbMark(document, 'Contacts TEST');
+if (!NB.live && !document.documentElement.classList.contains('embedded')) nbMark(document, 'Contacts · New Budget');
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
 <style>
-/* Budget Tracker look ("calm glass"): soft paper background, quiet solid cards, one blue accent, the budget's
+/* Budget Tracker look ("calm glass"): soft paper background, quiet solid cards, one green accent, the budget's
    button gradient. Day and night follow the budget's switch (its theme key) or else the phone's setting.
    Every font size is calc(Npx*var(--fs,1)), so the budget's Text size setting applies here too. */
 @property --fs{syntax:'<number>';inherits:true;initial-value:1}
 :root{color-scheme:light;--fsu:1;--fsv:1;--fs:calc(var(--fsu) * var(--fsv));--inset:0px;
   --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--read:var(--f-body);--bar-h:116px;--ease:cubic-bezier(.2,.8,.2,1);
   --bg:#f2f3f7;--surface:#ffffff;--surface2:#f6f7fa;--field:#ffffff;--line:rgba(16,24,40,.08);--line2:rgba(16,24,40,.14);--text:#0b0d12;--muted:#636b7d;--faint:#9aa1b0;
-  --accent:#2563eb;--accent-bg:rgba(37,99,235,.09);--danger:#d93f45;--danger-bg:rgba(229,72,77,.09);--ok:#16a34a;--warn:#d98a06;
+  --accent:#1f7a4d;--accent-bg:rgba(31,122,77,.09);--danger:#d93f45;--danger-bg:rgba(229,72,77,.09);--ok:#16a34a;--warn:#d98a06;
   --call:#15803d;--call-bg:rgba(22,163,74,.09);--sms:#2563eb;--sms-bg:rgba(37,99,235,.08);--wa:#16883f;--wa-bg:rgba(22,136,63,.09);
-  --glass:rgba(242,243,247,.82);--press:rgba(16,24,40,.035);--sel:rgba(37,99,235,.07);
-  --btn-a:#3b76ff;--btn-b:#1f54e0;--shade:0 1px 2px rgba(16,24,40,.04),0 8px 24px -14px rgba(16,24,40,.16);--shade-float:0 10px 30px -10px rgba(16,24,40,.28),0 2px 8px rgba(16,24,40,.06);
+  --glass:rgba(242,243,247,.82);--press:rgba(16,24,40,.035);--sel:rgba(31,122,77,.07);
+  --btn-a:#2a8a5a;--btn-b:#17663f;--shade:0 1px 2px rgba(16,24,40,.04),0 8px 24px -14px rgba(16,24,40,.16);--shade-float:0 10px 30px -10px rgba(16,24,40,.28),0 2px 8px rgba(16,24,40,.06);
   --toast-bg:rgba(22,24,31,.92);--toast-ink:#f5f7fb;--dl-add:#1a7f37;--dl-add-bg:#e6ffec;--dl-del:#cf222e;--dl-del-bg:#ffebe9}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;
   --bg:#07080c;--surface:#111318;--surface2:#171a21;--field:#111318;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.13);--text:#f3f5f9;--muted:#8d96a8;--faint:#5f6777;
-  --accent:#7aa2ff;--accent-bg:rgba(122,162,255,.14);--danger:#ff7378;--danger-bg:rgba(255,99,105,.13);--ok:#2fbf6a;--warn:#f2a93b;
+  --accent:#55b085;--accent-bg:rgba(85,176,133,.14);--danger:#ff7378;--danger-bg:rgba(255,99,105,.13);--ok:#2fbf6a;--warn:#f2a93b;
   --call:#4fc883;--call-bg:rgba(47,191,106,.12);--sms:#7aa2ff;--sms-bg:rgba(122,162,255,.12);--wa:#5cc77a;--wa-bg:rgba(92,199,122,.12);
-  --glass:rgba(7,8,12,.82);--press:rgba(255,255,255,.04);--sel:rgba(122,162,255,.10);
-  --btn-a:#4a7fff;--btn-b:#2a58e6;--shade:0 0 0 1px rgba(255,255,255,.02),0 10px 28px -16px rgba(0,0,0,.9);--shade-float:0 14px 34px -12px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.05);
+  --glass:rgba(7,8,12,.82);--press:rgba(255,255,255,.04);--sel:rgba(85,176,133,.10);
+  --btn-a:#2f8f5d;--btn-b:#1d6e46;--shade:0 0 0 1px rgba(255,255,255,.02),0 10px 28px -16px rgba(0,0,0,.9);--shade-float:0 14px 34px -12px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.05);
   --toast-bg:rgba(236,239,246,.94);--toast-ink:#0b0d12;--dl-add:#7ee2a0;--dl-add-bg:rgba(46,160,67,.14);--dl-del:#ff9e97;--dl-del-bg:rgba(248,81,73,.13)}}
 :root[data-theme="dark"]{color-scheme:dark;
   --bg:#07080c;--surface:#111318;--surface2:#171a21;--field:#111318;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.13);--text:#f3f5f9;--muted:#8d96a8;--faint:#5f6777;
-  --accent:#7aa2ff;--accent-bg:rgba(122,162,255,.14);--danger:#ff7378;--danger-bg:rgba(255,99,105,.13);--ok:#2fbf6a;--warn:#f2a93b;
+  --accent:#55b085;--accent-bg:rgba(85,176,133,.14);--danger:#ff7378;--danger-bg:rgba(255,99,105,.13);--ok:#2fbf6a;--warn:#f2a93b;
   --call:#4fc883;--call-bg:rgba(47,191,106,.12);--sms:#7aa2ff;--sms-bg:rgba(122,162,255,.12);--wa:#5cc77a;--wa-bg:rgba(92,199,122,.12);
-  --glass:rgba(7,8,12,.82);--press:rgba(255,255,255,.04);--sel:rgba(122,162,255,.10);
-  --btn-a:#4a7fff;--btn-b:#2a58e6;--shade:0 0 0 1px rgba(255,255,255,.02),0 10px 28px -16px rgba(0,0,0,.9);--shade-float:0 14px 34px -12px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.05);
+  --glass:rgba(7,8,12,.82);--press:rgba(255,255,255,.04);--sel:rgba(85,176,133,.10);
+  --btn-a:#2f8f5d;--btn-b:#1d6e46;--shade:0 0 0 1px rgba(255,255,255,.02),0 10px 28px -16px rgba(0,0,0,.9);--shade-float:0 14px 34px -12px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.05);
   --toast-bg:rgba(236,239,246,.94);--toast-ink:#0b0d12;--dl-add:#7ee2a0;--dl-add-bg:rgba(46,160,67,.14);--dl-del:#ff9e97;--dl-del-bg:rgba(248,81,73,.13)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;background:var(--bg)}
@@ -434,7 +427,7 @@ body.searching .titlebar{display:none}
 .ic .i{width:18px;height:18px}
 /* the add button: the budget's soft gradient, floating above the budget's bottom bar (--inset is the room that bar takes) */
 .cfab{position:fixed;z-index:24;right:max(16px,calc((100vw - 600px)/2 + 16px));bottom:calc(var(--inset) + 10px + env(safe-area-inset-bottom));width:51px;height:51px;border-radius:16px;border:0;display:grid;place-items:center;color:#fff;
-  background:radial-gradient(120% 90% at 30% 15%,rgba(255,255,255,.34),rgba(255,255,255,0) 55%),linear-gradient(155deg,color-mix(in srgb,var(--btn-a) 82%,#8fb3ff),var(--btn-b));
+  background:radial-gradient(120% 90% at 30% 15%,rgba(255,255,255,.34),rgba(255,255,255,0) 55%),linear-gradient(155deg,color-mix(in srgb,var(--btn-a) 82%,#a8dcc0),var(--btn-b));
   box-shadow:0 14px 28px -12px color-mix(in srgb,var(--btn-b) 75%,transparent),0 2px 6px -2px color-mix(in srgb,var(--btn-b) 45%,transparent),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s}
 .cfab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .cfab:active{transform:scale(.92)}

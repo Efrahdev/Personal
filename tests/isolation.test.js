@@ -239,22 +239,17 @@ test('pages ignore messages from the other copy', () => {
   assert.match(X.read('sw.js'), /src: NB\.swSrc/);
 });
 
-/* S0.6: the test copy says so on every screen. */
-test('TEST COPY ribbon and title on every page of a test copy (never on live)', () => {
+/* S0.6, renamed: New Budget shows its own name on every page (never on live). */
+test('New Budget title on every page of the parallel copy (never on live)', () => {
   const files = ['index.html', 'contacts/index.html', 'reader/js/boot.js'];
   const texts = files.map(f => X.fn(X.read(f), 'nbMark'));
   texts.forEach((t, i) => assert.equal(t, texts[0], files[i] + ' has a different nbMark'));
-  for (const f of files) assert.match(X.read(f), /if \(!NB\.live[^\n]*\) nbMark\(/, f + ' calls nbMark only on a test copy');
-  const body = {kids: [], appendChild(el) { this.kids.push(el); }};
-  const doc = {title: 'Budget Tracker', body, getElementById: id => body.kids.find(k => k.id === id) || null,
-    createElement: () => ({style: {}}), addEventListener() {}};
-  X.load(texts[0], ['nbMark'], {}).nbMark(doc, 'Budget TEST');
-  assert.equal(doc.title, 'Budget TEST');
-  assert.equal(body.kids.length, 1);
-  assert.equal(body.kids[0].textContent, 'TEST COPY');
-  assert.match(body.kids[0].style.cssText, /position:fixed/);
-  assert.match(body.kids[0].style.cssText, /pointer-events:none/);
-  X.load(texts[0], ['nbMark'], {}).nbMark(doc, 'Budget TEST');
-  assert.equal(body.kids.length, 1, 'only one ribbon');
-  assert.match(X.read('index.html'), /if \(!NB\.live\) nbMark\(document, 'Budget TEST'\)/);
+  for (const f of files) assert.match(X.read(f), /if \(!NB\.live[^\n]*\) nbMark\(/, f + ' calls nbMark only on the parallel copy');
+  const meta = {v: 'Budget', setAttribute(k, v) { this.v = v; }};
+  const doc = {title: 'Budget Tracker', querySelector: () => meta};
+  X.load(texts[0], ['nbMark'], {}).nbMark(doc, 'New Budget');
+  assert.equal(doc.title, 'New Budget');
+  assert.equal(meta.v, 'New Budget');
+  assert.match(X.read('index.html'), /if \(!NB\.live\) nbMark\(document, 'New Budget'\)/);
+  assert.doesNotMatch(X.read('index.html'), /TEST COPY/);
 });
