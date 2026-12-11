@@ -1,4 +1,7 @@
-import {calculateAmount} from './entry-calculator.js';
+import {openEntrySheet,type EntrySheet} from './entry-sheet.js';
+import {planCommit} from '../application/commit-plan.js';
+import type {FinancialCommand} from '../application/ports.js';
+import type {EntryDraft} from './entry-model.js';
 import {header as v1Header,symbols} from './finance-shell.js';
 import * as F from './finance-views.js';
 import {asOfFor,cachedProjection,periodFor,periods,visibleJournal,sortEntries,filteredEntryTotals} from './finance-projection.js';
@@ -21,7 +24,8 @@ let endpoint=previewMode?'':localStorage.getItem(ENDPOINT_KEY)||'';
 let api:BudgetApi|null=null,replica:FinancialReplica|null=null,model:ReplicaModel|null=null;
 const views=['overview','transactions','cards','wealth','setup','trend','disc'];
 const fromHash=()=>location.hash.slice(1)==='entries'?'transactions':location.hash.slice(1);
-let editingVersion=0;
+let editingVersion=0,entrySheet:EntrySheet|null=null;
+let lastEntry:Pick<EntryDraft,'category'|'mode'|'source'|'card'|'dest'>|undefined; // Session only; cleared on lock.
 let cycle='', trendLength=6, discAll=false, limit=100,setupRequest:FinanceSetupRequest|null=null,submitting=false;
 const entryFilterDefaults={search:'',kind:'',category:'',account:'',sort:'added'};
 let entryFilters={...entryFilterDefaults}; // In-memory only. Cleared on lock or change of connection.
@@ -141,30 +145,6 @@ function renderBudgetDialog(report:ReturnType<typeof buildReport>):string{
  }).join('');
  return '<dialog id="budget-dialog" class="modal" aria-labelledby="budget-dialog-title"><form data-form="budget" method="dialog"><input type="hidden" name="budgetBasis" value="'+model.cut.configSeq+'"><div class="modal-head"><div><div class="eyebrow">VERSIONED BUDGET SNAPSHOT</div><h2 id="budget-dialog-title">Category allocations</h2><p>Each category keeps its own remaining amount. Overspending never reduces another category.</p></div><button class="icon-button" type="button" data-act="close-budget" aria-label="Close budget editor">×</button></div>'+(previewMode?'<p class="preview-form-note">Read-only prototype. Changes are not saved.</p>':'')+'<div class="cycle-note">Cycle '+fmtDate(period.start)+' – '+fmtDate(period.end)+' · Starts on the 25th</div><div class="budget-edit-list">'+rows+'</div><div class="modal-actions"><button class="secondary" type="button" data-act="close-budget">Cancel</button><button class="primary" type="submit">'+(previewMode?'Preview only — not saved':'Save budget')+'</button></div></form></dialog>';
 }
-function renderEntryDialog(){
- if(!model)return '';
- const e=editingId?visibleJournal(model).find(r=>r.transactionId===editingId)?.event:null;
- const val=(k:string)=>e&&k in e?String((e as unknown as Record<string,unknown>)[k]):'';
- const accounts=[...model.accounts.values()],use=(k:string)=>accounts.filter(a=>a.kind===k&&(!a.archived||!!e&&Object.values(e).includes(a.id)));
- const expenses=use('expense'),incomes=use('income'),assets=use('asset'),cards=use('liability').filter(a=>a.purpose==='card'),fund=[...assets,...cards];
- const pick=(n:string,items:Account[],label:string)=>'<label class="field"><span>'+label+'</span><select required name="'+n+'"><option value="">Choose…</option>'+items.map(a=>'<option '+(val(n)===a.id?'selected':'')+' value="'+html(a.id)+'">'+html(a.name)+(a.archived?' (archived)':'')+'</option>').join('')+'</select></label>';
- const primary=(n:string,items:Account[],label:string)=>pick(n,items,label)+'<div class="chips gridchips" role="group" aria-label="'+label+' shortcuts">'+items.slice(0,12).map(a=>'<button type="button" class="chip" data-act="entry-chip" data-k="'+n+'" data-id="'+html(a.id)+'" aria-pressed="'+(a.id===val(n))+'">'+html(a.name)+'</button>').join('')+'</div>';
- const kind=e?.kind??'expense',types=[['expense','Expense'],['refund','Refund'],['income','Income'],['transfer','Transfer'],['card-payment','Card payment']];
- return '<dialog id="entry-dialog" class="modal fin-entry" aria-labelledby="entry-dialog-title"><form data-form="entry" id="entryForm"><h3 id="entry-dialog-title">'+(editingId?'Edit entry':'Add entry')+'</h3>'+
- (previewMode?'<small class="preview-form-note">Read-only prototype. Nothing is saved.</small>':'')+
- '<label class="field"><span>Amount (₹)</span><input class="amount-in" required name="amount" inputmode="decimal" placeholder="0.00" value="'+(e?html((e.amount/100).toFixed(2)):'')+'"></label>'+
- '<div class="calcrow" aria-label="Calculator">'+['÷','+','−','×','='].map(op=>'<button type="button" class="calcb" data-act="calc" data-op="'+op+'">'+op+'</button>').join('')+'</div>'+
- '<label class="field"><span>Type</span><select name="kind" id="entry-kind">'+types.map(([k,l])=>'<option value="'+k+'" '+(kind===k?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
- '<div class="entry-fields" data-for="expense refund">'+primary('categoryAccount',expenses,'Category')+pick('fundingAccount',fund,'Paid with / returned to')+'</div>'+
- '<div class="entry-fields" data-for="income">'+primary('categoryAccount',incomes,'Income category')+pick('receivingAccount',assets,'Received into')+'</div>'+
- '<div class="entry-fields" data-for="transfer">'+pick('sourceAccount',assets,'From')+pick('destinationAccount',assets,'To')+'</div>'+
- '<div class="entry-fields" data-for="card-payment">'+pick('cardAccount',cards,'Card being paid')+pick('payingAccount',assets,'Paid from')+'</div>'+
- '<label class="field">Note<input name="note" maxlength="500" placeholder="What was it? (optional)" value="'+html(e?.note??'')+'"></label>'+
- '<label class="field">Date<input name="date" type="date" required value="'+html(e?.date??today())+'"></label><div class="seg"><button type="button" class="segb" data-act="entry-date" data-days="0">Today</button><button type="button" class="segb" data-act="entry-date" data-days="-1">Yesterday</button></div>'+
- '<details class="emore"><summary>More: for whom, tag, linked refund</summary><label class="field">For whom<input name="member" value="'+html(e?.member??'')+'"></label><label class="field">Tag<input name="tag" value="'+html(e?.tag??'')+'"></label><label class="entry-fields field" data-for="refund">Linked purchase ID (optional)<input name="linkedTxnId" value="'+html(val('linkedTxnId'))+'"></label></details>'+
- '<p role="alert" class="error-text"></p><div class="sheet-actions">'+(editingId&&!previewMode?'<button type="button" class="btn danger" data-act="delete" data-id="'+html(editingId)+'">Delete</button>':'')+
- '<button class="btn ghost" type="button" data-act="close-entry">Cancel</button>'+(!editingId&&!previewMode?'<button class="btn" type="submit" value="again">Add another</button>':'')+'<button class="btn primary" type="submit">'+(previewMode?'Preview only — not saved':'Save')+'</button></div></form></dialog>';
-}
 function renderTransactions(){
  const ac=[...model!.accounts.values()],opts=(xs:Account[])=>xs.map(a=>'<option value="'+html(a.id)+'">'+html(a.name)+'</option>').join('');
  return '<section class="card"><div class="filters"><label>Type<select id="transaction-kind"><option value="">All types</option>'+['expense','refund','income','transfer','card-payment','reconciliation'].map(k=>'<option value="'+k+'">'+k+'</option>').join('')+'</select></label><label>Category<select id="transaction-category"><option value="">All categories</option>'+opts(ac.filter(a=>a.kind==='expense'||a.kind==='income'))+'</select></label><label>Paid with<select id="transaction-account"><option value="">All accounts</option>'+opts(ac.filter(a=>a.kind==='asset'||a.kind==='liability'))+'</select></label><label>Search<input id="transaction-search" type="search" placeholder="Description, name or note"></label><label>Sort by<select id="transaction-sort"><option value="added">Added most recently</option><option value="date">Effective date</option></select></label></div><div id="transaction-count" aria-live="polite"></div><div id="transaction-list"></div><p aria-label="Totals for all matching entries">Net spent: <strong id="filtered-spent"></strong> · Income: <strong id="filtered-income"></strong> · Transfers: <strong id="filtered-transfers"></strong></p><button class="btn" data-act="more-rows" id="more-rows">Show more entries</button></section>';
@@ -240,6 +220,7 @@ async function connectStaging(password:string){
  finally{connecting=false;render();if(openVaultOnConnect&&api&&replica&&model){openVaultOnConnect=false;openVault();}}
 }
 function lockWorkspace(){
+ entrySheet?.dialog.close();entrySheet=null;lastEntry=undefined;
  entryFilters={...entryFilterDefaults};
  disposeVault();
  if(syncTimer!==undefined){window.clearInterval(syncTimer);syncTimer=undefined;}
@@ -287,50 +268,52 @@ async function syncNow():Promise<boolean>{
  }finally{busy=false;render();}
  return succeeded;
 }
-function updateEntryFields(){
- const form=document.querySelector<HTMLFormElement>('[data-form="entry"]');if(!form)return;
- const kind=(form.querySelector('[name="kind"]') as HTMLSelectElement).value;
- form.querySelectorAll<HTMLElement>('.entry-fields').forEach(el=>{const allowed=(el.dataset.for||'').split(' ');el.hidden=!allowed.includes(kind);el.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select').forEach(c=>{c.disabled=el.hidden;});});
-}
 function openDialog(selector:string){const dialog=document.querySelector<HTMLDialogElement>(selector);if(dialog&&!dialog.open)dialog.showModal();}
 function latestRevision(idValue:string){return model?.journal.filter(r=>r.transactionId===idValue).sort((a,b)=>b.revision-a.revision)[0]??null;}
+// Existing V2 rule, same as the server. Preflight the current synced cut so a known bad
+// linked refund or edit is not added to the offline queue. The server still decides on conflicts.
+function preflightEntry(command:FinancialCommand){
+ if(!model)throw Error('Reconnect to your workspace.');
+ const latest=new Map<string,JournalRevision>();for(const r of model.journal){if(r.commitSeq>model.cut.journalSeq)continue;const old=latest.get(r.transactionId);if(!old||old.revision<r.revision)latest.set(r.transactionId,r);}
+ try{const p=planCommit(command,latest,model.accounts,model.cut.journalSeq+1,()=>new Date().toISOString());
+  if(p.result.status==='conflict')throw Error('This entry changed. Reopen it before saving.');
+ }catch(e){const code=e instanceof Error?e.message:'invalid-entry';
+  const messages:Record<string,string>={'unknown-refund-purchase':'A linked refund needs an existing, synchronised expense. Clear or correct the link first.','refund-purchase-mismatch':'The refund must use the same category and funding account as the original purchase and cannot predate it.','refund-exceeds-purchase':'Linked refunds must not exceed the original purchase. Review the amount before saving.'};
+  throw Error(messages[code]||code);}
+}
 async function deleteEntry(idValue:string){
  if(previewMode){showNotice('Read-only prototype: no transaction was deleted.');return;}
- if(!replica)return;const latest=latestRevision(idValue);if(!latest||latest.status!=='active')return;
+ if(!replica)throw Error('Reconnect before deleting.');const latest=latestRevision(idValue);if(!latest||latest.status!=='active')throw Error('This entry is no longer active.');
  if(latest.revision!==editingVersion)throw Error('This entry changed. Reopen it before deleting.');
- if(!window.confirm('Delete this transaction? The audit history will be retained.'))return;
- document.querySelector<HTMLDialogElement>('#entry-dialog')?.close();
- await replica.enqueueJournal({kind:'delete',operationId:id('op'),expectedRevision:latest.revision,transactionId:idValue});
+ const cmd:FinancialCommand={kind:'delete',operationId:id('op'),expectedRevision:latest.revision,transactionId:idValue};preflightEntry(cmd);await replica.enqueueJournal(cmd);
+ entrySheet?.dialog.close();
  showNotice('Deletion saved locally; synchronising.');await syncNow();
 }
 function openEntry(idValue:string|null=null){
- if(idValue&&latestRevision(idValue)?.status==='active'&&visibleJournal(model!).find(r=>r.transactionId===idValue)?.event.kind==='reconciliation'){showNotice('Reconciliation adjustments are append-only. Use Record balance.');return;}
- editingId=idValue;editingVersion=idValue?(latestRevision(idValue)?.revision??0):0;const slot=document.getElementById('finance-dialog-slot');if(!slot)return;slot.innerHTML=renderEntryDialog();openDialog('#entry-dialog');updateEntryFields();
+ if(!model)return;
+ const active=idValue?visibleJournal(model).find(r=>r.transactionId===idValue):undefined;
+ if(idValue&&!active){showNotice('This entry is no longer active.');return;}
+ if(active?.event.kind==='reconciliation'){showNotice('Reconciliation adjustments are append-only. Use Record balance.');return;}
+ editingId=idValue;editingVersion=active?.revision??0;
+ const slot=document.getElementById('finance-dialog-slot');if(!slot)return;
+ const current=openEntrySheet(slot,{model,now:today(),preview:previewMode,...(lastEntry?{last:lastEntry}:{}),...(active?{event:active.event}:{}),onDelete:()=>idValue?deleteEntry(idValue):Promise.resolve()});entrySheet=current;
+ current.dialog.addEventListener('close',()=>{if(entrySheet===current){entrySheet=null;editingId=null;}},{once:true});
 }
-async function saveEntry(form:HTMLFormElement){
- if(previewMode){document.querySelector<HTMLDialogElement>('#entry-dialog')?.close();showNotice('Read-only prototype: no transaction was saved.');return;}
- if(!replica||!model)return;
- const fd=new FormData(form),kind=String(fd.get('kind')||'expense'),amountText=String(fd.get('amount')||''),date=calendarDate(String(fd.get('date')||'')),note=String(fd.get('note')||'').trim();
- const amount=parseINR(calculateAmount(amountText));if(amount<=0)throw new ApiError('amount-must-be-positive');
+async function saveEntry(form:HTMLFormElement,again:boolean){
+ const sheet=entrySheet;if(!sheet||sheet.form!==form)return;
+ if(previewMode){sheet.dialog.close();showNotice('Read-only prototype: no transaction was saved.');return;}
+ if(!replica||!model)throw Error('Reconnect to your workspace before saving.');
  const existing=editingId?latestRevision(editingId):null;
  if(editingId&&(!existing||existing.status!=='active'))throw new ApiError('transaction-no-longer-active');
- const member=String(fd.get('member')||'').trim(),tag=String(fd.get('tag')||'').trim();
  if(existing&&existing.revision!==editingVersion)throw Error('This entry changed. Close it and reopen before saving.');
- const base={id:editingId??id('txn'),date,amount,...(note?{note}:{}),...(member?{member}:{}),...(tag?{tag}:{})};
- let event:FinancialEvent;
- switch(kind){
-  case 'expense':event={...base,kind:'expense',categoryAccount:String(fd.get('categoryAccount')||''),fundingAccount:String(fd.get('fundingAccount')||'')};break;
-  case 'refund':event={...base,kind:'refund',categoryAccount:String(fd.get('categoryAccount')||''),fundingAccount:String(fd.get('fundingAccount')||''),...(String(fd.get('linkedTxnId')||'').trim()?{linkedTxnId:String(fd.get('linkedTxnId')).trim()}:{})};break;
-  case 'income':event={...base,kind:'income',categoryAccount:String(fd.get('categoryAccount')||''),receivingAccount:String(fd.get('receivingAccount')||'')};break;
-  case 'transfer':event={...base,kind:'transfer',sourceAccount:String(fd.get('sourceAccount')||''),destinationAccount:String(fd.get('destinationAccount')||'')};break;
-  case 'card-payment':event={...base,kind:'card-payment',cardAccount:String(fd.get('cardAccount')||''),payingAccount:String(fd.get('payingAccount')||'')};break;
-  default:throw new ApiError('invalid-entry-type');
- }
- await replica.enqueueJournal({kind:'save',operationId:id('op'),expectedRevision:existing?.revision??0,event});
+ const event=sheet.event(editingId??id('txn'));
+ const cmd:FinancialCommand={kind:'save',operationId:id('op'),expectedRevision:existing?.revision??0,event};preflightEntry(cmd);await replica.enqueueJournal(cmd);
+ const {category,mode,source,card,dest}=sheet.values();lastEntry={category,mode:'bank',source:mode==='bank'?source:lastEntry?.source||'',card:card||lastEntry?.card||'',dest:dest||lastEntry?.dest||''};
  editingId=null;
- const dialog=document.querySelector<HTMLDialogElement>('#entry-dialog');dialog?.close();
+ if(!again)sheet.dialog.close();else {sheet.resetAfterAdd();let msg=form.querySelector('[data-entry-status]');if(!msg){msg=document.createElement('small');msg.setAttribute('data-entry-status','');msg.setAttribute('role','status');form.querySelector('.entryfoot')!.prepend(msg);}msg.textContent='Entry saved on this device; server confirmation pending.';}
  showNotice('Entry stored on this device. Server confirmation is pending.');
- await syncNow();
+ const ok=await syncNow();const msg=form.querySelector('[data-entry-status]');
+ if(msg&&sheet.dialog.open)msg.textContent=ok?'Entry synchronised. Ready for another.':'Entry saved on this device; server confirmation pending.';
 }
 function openBudget(){const slot=document.getElementById('finance-dialog-slot');if(!slot)return;slot.innerHTML=renderBudgetDialog(buildReport());openDialog('#budget-dialog');}
 async function saveBudget(form:HTMLFormElement){
@@ -356,9 +339,6 @@ root.addEventListener('click',event=>{
  if(!button||!root!.contains(button))return;
  const action=button.dataset.act;
  if(button.dataset.view&&views.includes(button.dataset.view)){event.preventDefault();document.querySelector<HTMLDialogElement>('#finance-more')?.close();const next=button.dataset.view; const h=next==='transactions'?'entries':next;if(location.hash!=='#'+h)history.pushState(null,'','#'+h);view=next;limit=100;render();window.scrollTo(0,0);return;}
- if(action==='entry-chip'){const group=button.closest('.entry-fields');const select=group?.querySelector<HTMLSelectElement>('select');if(select){select.value=button.dataset.id||'';group!.querySelectorAll('[data-act="entry-chip"]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));}return;}
- if(action==='entry-date'){const dt=new Date(today()+'T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+Number(button.dataset.days));const input=document.querySelector<HTMLInputElement>('#entry-dialog [name="date"]');if(input)input.value=dt.toISOString().slice(0,10);return;}
- if(action==='calc'){const input=document.querySelector<HTMLInputElement>('#entry-dialog [name="amount"]');if(input){const alert=document.querySelector('#entry-dialog [role="alert"]')!;try{input.value=button.dataset.op==='='?calculateAmount(input.value):input.value+(button.dataset.op||'');alert.textContent='';input.focus();}catch(e){alert.textContent=e instanceof Error?e.message:'Invalid amount';}}return;}
  if(action==='more'){openDialog('#finance-more');return;}
  if(action==='close-more'){document.querySelector<HTMLDialogElement>('#finance-more')?.close();return;}
  if(action==='cyc-next'||action==='cyc-prev'){const keys=periods(model!,today()).filter(k=>k<=cycleContaining(today()).id);cycle=keys[keys.indexOf(cycle)+(action==='cyc-next'?-1:1)]??cycle;limit=100;render();return;}
@@ -383,9 +363,7 @@ root.addEventListener('click',event=>{
  if(action==='return-connection'||action==='lock'){changeConnection();return;}
  if(action==='add'){openEntry();return;}
  if(action==='edit'){const idValue=button.dataset.id;if(idValue)openEntry(idValue);return;}
- if(action==='delete'){const idValue=button.dataset.id;if(idValue)void deleteEntry(idValue).catch(e=>showNotice(e instanceof Error?e.message:'delete-failed'));return;}
  if(action==='open-budget'){openBudget();return;}
- if(action==='close-entry'){document.querySelector<HTMLDialogElement>('#entry-dialog')?.close();editingId=null;return;}
  if(action==='close-budget'){document.querySelector<HTMLDialogElement>('#budget-dialog')?.close();return;}
  if(action==='change-endpoint'){changeConnection();return;}
 });
@@ -394,7 +372,6 @@ root.addEventListener('input',event=>{
 });
 root.addEventListener('change',event=>{
  const target=event.target as HTMLElement;
- if(target.id==='entry-kind')updateEntryFields();
  if(['transaction-kind','transaction-category','transaction-account','transaction-sort'].includes(target.id)){limit=100;applyTransactionFilters();}
  if(target.id==='cycPick'){cycle=(target as HTMLSelectElement).value;limit=100;render();}
 });
@@ -416,9 +393,9 @@ root.addEventListener('submit',event=>{
      await replica.enqueueConfig(command);dlg?.close();setupRequest=null;showNotice('Saved on this device; server confirmation pending.');await syncNow();
     }catch(e){const msg=form.querySelector<HTMLElement>('[data-finance-error]')??form.appendChild(document.createElement('p'));msg.setAttribute('role','alert');msg.textContent=financeSetupError(e);}finally{submitting=false;}return;
    }
-   if(kind==='entry'){if(submitting)return;submitting=true;try{await saveEntry(form);if(!previewMode&&(event as SubmitEvent).submitter?.getAttribute('value')==='again')openEntry();}finally{submitting=false;}return;}
+   if(kind==='entry'){if(submitting)return;submitting=true;try{await saveEntry(form,(event as SubmitEvent).submitter?.getAttribute('value')==='again');}finally{submitting=false;}return;}
    if(kind==='budget'){if(submitting)return;submitting=true;try{await saveBudget(form);}finally{submitting=false;}return;}
-  }catch(e){const msg=e instanceof Error?e.message:'request-failed';if(form.closest('dialog[open]')){const error=form.querySelector('[role="alert"]')??form.appendChild(document.createElement('p'));error.setAttribute('role','alert');error.textContent=msg;}else{syncError=msg;render();}}
+  }catch(e){const msg=e instanceof Error?e.message:'request-failed';if(form.closest('dialog[open]')){const error=form.querySelector('[role="alert"]')??form.appendChild(document.createElement('p'));error.setAttribute('role','alert');error.removeAttribute('hidden');error.textContent=msg;}else{syncError=msg;render();}}
  })();
 });
 window.addEventListener('popstate',()=>{const h=fromHash();view=views.includes(h)?h:'overview';render();});

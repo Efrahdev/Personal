@@ -6,6 +6,8 @@ if(!css.includes('.mobile-nav')||!css.includes('@media(max-width:720px)')||!css.
 if(manifest.scope!=='./'||manifest.start_url!=='./'||manifest.display!=='standalone')throw new Error('invalid PWA manifest');
 if(statSync('dist-site/app.js').size<20000)throw new Error('app bundle unexpectedly small');
 const financeCSS=readFileSync('dist-site/finance-v1.css','utf8');if(!html.includes('finance-v1.css')||!financeCSS.includes('.ovb-grid')||!financeCSS.includes('.cbh')||!financeCSS.includes('@media (min-width:1024px)'))throw new Error('Finance design system or breakpoint missing');
+const entryCSS=readFileSync('dist-site/entry-v1.css','utf8'),sw=readFileSync('dist-site/sw.js','utf8');
+if(!html.includes('entry-v1.css')||!sw.includes('./entry-v1.css')||!entryCSS.includes('#eRemOn:checked')||!entryCSS.includes('.entryfoot')||!js.includes('Into which investment'))throw Error('Entry form assets missing from the site or offline manifest');
 const vaultHtml=readFileSync('dist-site/vault.html','utf8'),vaultJs=readFileSync('dist-site/vault.js','utf8');
 if(!vaultHtml.includes("connect-src 'none'")||!vaultHtml.includes("form-action 'none'")||!vaultHtml.includes('vault.js')||!js.includes('vault.html'))throw new Error('vault isolation or navigation missing');
 if(/\b(?:localStorage|sessionStorage|indexedDB|XMLHttpRequest|fetch)\b/.test(vaultJs))throw new Error('vault must not use browser persistence or network transport');
