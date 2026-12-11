@@ -6612,8 +6612,8 @@ function linkVaultBank(cfg, v, targetId) {
   if (target && target.vault && target.vault !== v) linkVaultBank(cfg, target.vault, ''); // one Vault bank per Wealth account
   const oldMine = cfg.accounts.find(x => x.vault === v && !x.pay);
   let stand = cfg.accounts.find(x => x.pay && x.vault === v);
-  if (oldMine && oldMine !== target) { delete oldMine.vault; delete oldMine.vaultName; }
-  if (target) { target.vault = v; target.vaultName = label; if (stand) { stand.into = target.id; delete stand.solo; } } // past entries made with the stand-in count too
+  if (oldMine && oldMine !== target) { delete oldMine.vault; delete oldMine.vaultName; delete oldMine.vaultGuess; }
+  if (target) { target.vault = v; target.vaultName = label; delete target.vaultGuess; if (stand) { stand.into = target.id; delete stand.solo; } } // past entries made with the stand-in count too
   else {
     if (!stand) { stand = {id: cfg.accounts.some(x => x.id === v) ? newId() : v, name: label, owner: '', cls: 'Bank', liquid: true, counted: false, matures: '', pay: true, vault: v}; cfg.accounts.push(stand); }
     delete stand.into; stand.solo = true; // you chose "Not in Wealth": never linked by guess again
@@ -6621,12 +6621,15 @@ function linkVaultBank(cfg, v, targetId) {
   const btn = target ? target.id : stand.id, was = [oldMine && oldMine.id, stand && stand.id].filter(Boolean);
   if ((cfg.payBanks || []).length) { cfg.payBanks = [...new Set(cfg.payBanks.map(id => was.includes(id) ? btn : id))]; if (!cfg.payBanks.includes(btn)) cfg.payBanks.push(btn); }
 }
+// P3.7: links syncPayMethods guessed from the names, not yet confirmed (Data check asks once; picking one here confirms it).
+const guessedLinks = cfg => ((cfg && cfg.accounts) || []).filter(a => a && !a.pay && a.vault && a.vaultGuess).map(a => ({a, label: a.vaultName || vaultBankLabel(cfg, a.vault)}));
 function payLinkHtml(d) {
   const vs = vaultBankIds(d); if (!vs.length) return '';
-  const banks = d.accounts.filter(a => !a.pay && a.cls === 'Bank');
-  return `<div class="plink"><div class="pl-h">Bank buttons on Add entry</div><p class="hint">An entry paid with a button moves the balance of the account you pick here.</p>
-    ${vs.map(v => { const cur = (d.accounts.find(x => !x.pay && x.vault === v) || {}).id || '';
-      return `<label class="plrow"><span class="pl-n">${esc(vaultBankLabel(d, v))}</span><select class="pl-sel" data-pl="${esc(v)}" aria-label="Account moved by ${esc(vaultBankLabel(d, v))}">
+  const banks = d.accounts.filter(a => !a.pay && a.cls === 'Bank'), g = guessedLinks(d).length;
+  return `<div class="plink"><div class="pl-h">Bank buttons on Add entry</div><p class="hint">An entry paid with a button moves the balance of the account you pick here.${g ? ` ${g === 1 ? 'One link was' : g + ' links were'} guessed from the names (marked “guessed”): check ${g === 1 ? 'it' : 'them'}.` : ''}</p>
+    ${g ? `<div><button class="btn sm" type="button" data-act="pl-allok">All correct</button></div>` : ''}
+    ${vs.map(v => { const mine = d.accounts.find(x => !x.pay && x.vault === v), cur = (mine || {}).id || '';
+      return `<label class="plrow"><span class="pl-n">${esc(vaultBankLabel(d, v))}${mine && mine.vaultGuess ? ' <small class="muted">guessed</small>' : ''}</span><select class="pl-sel" data-pl="${esc(v)}" aria-label="Account moved by ${esc(vaultBankLabel(d, v))}">
         <option value=""${cur ? '' : ' selected'}>Not in Wealth</option>${banks.map(a => `<option value="${esc(a.id)}"${a.id === cur ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`; }).join('')}</div>`;
 }
 
@@ -6693,6 +6696,11 @@ function migrateConfig(cfg) {
       else if (c.id === 'atm' || /\batm\b|cash withdraw/i.test(c.name || '')) c.role = 'atm';
     });
     c2.migrations = Object.assign({}, c2.migrations, {roles: Date.now()});
+  }
+  if (!done.guess) { // P3.7: links made before guesses were marked, where the names differ, are checked once too
+    const c2 = w();
+    (c2.accounts || []).forEach(a => { if (a && !a.pay && a.vault && !a.vaultGuess && nkey(a.name) !== nkey(a.vaultName || '')) a.vaultGuess = true; });
+    c2.migrations = Object.assign({}, c2.migrations, {guess: Date.now()});
   }
   if (!done.budgetHist) { // P2.9: today's budgets become the version every month so far uses, so no month changes now
     const c2 = w();
@@ -7828,6 +7836,7 @@ document.addEventListener('click', async ev => {
   else if (act === 'add-acct') { state.draft.accounts.push({id: newId(), name: 'New account', owner: '', cls: 'Bank', liquid: true, counted: true, matures: ''}); state.dirty = true; renderSetup(ctx()); }
   else if (act === 'del-cat') { state.draft.categories.splice(+b.dataset.i, 1); state.dirty = true; renderSetup(ctx()); }
   else if (act === 'del-acct') { if (!arm(b, 'acct' + b.dataset.i, '✓')) return; state.draft.accounts.splice(+b.dataset.i, 1); state.dirty = true; renderSetup(ctx()); }
+  else if (act === 'pl-allok' && state.draft) { state.draft.accounts.forEach(a => { delete a.vaultGuess; }); state.dirty = true; renderSetup(ctx()); } // P3.7: confirmed on Save
   else if (act === 'discard-setup') { state.dirty = false; state.setupErr = ''; state.draft = null; render(); }
   else if (act === 'save-setup') {
     const d = state.draft, names = new Set(); let problem = '';
@@ -8120,9 +8129,10 @@ function syncPayMethods() {
   const used = new Set(state.txnsAcctIds || []);
   Object.values(state.cycles || {}).forEach(doc => Object.values((doc && doc.txns) || {}).forEach(t => { if (t && t.acct) used.add(t.acct); }));
   const ids = new Set(banks.map(b => b.r.id));
-  cfg.accounts.forEach(a => { if (a.vault && !ids.has(a.vault)) delete a.vault; });
+  cfg.accounts.forEach(a => { if (a.vault && !ids.has(a.vault)) { delete a.vault; delete a.vaultGuess; } });
   // A Wealth account for a Vault bank: the same name, else the one bank account whose name holds every word of it
   // ("HDFC ARHAAN" → "HDFC Savings Arhaan"). Only a single clear match is taken; Setup → Accounts can change it.
+  // P3.7: a link made this way is marked vaultGuess, so Data check asks once whether it is right.
   const words = x => cnorm(x).split(' ').filter(Boolean);
   const guess = label => { const free = cfg.accounts.filter(x => !x.vault && !x.pay), lw = words(label);
     const same = free.find(x => nkey(x.name) === nkey(label)); if (same) return same;
@@ -8132,8 +8142,9 @@ function syncPayMethods() {
     const mine = cfg.accounts.find(x => x.vault === r.id && !x.pay), stand = cfg.accounts.find(x => x.vault === r.id && x.pay);
     if (mine) { mine.vaultName = label; if (stand) stand.into = mine.id; return; }
     const same = stand && stand.solo ? null : guess(label);
-    if (stand) { stand.name = label; if (same) { same.vault = r.id; same.vaultName = label; stand.into = same.id; } return; }
-    if (same) { same.vault = r.id; same.vaultName = label; }
+    const mark = x => { if (nkey(x.name) !== nkey(label)) x.vaultGuess = true; }; // the very same name is not a guess
+    if (stand) { stand.name = label; if (same) { same.vault = r.id; same.vaultName = label; mark(same); stand.into = same.id; } return; }
+    if (same) { same.vault = r.id; same.vaultName = label; mark(same); }
     else cfg.accounts.push({id: cfg.accounts.some(x => x.id === r.id) ? newId() : r.id, name: label, owner: '', cls: 'Bank', liquid: true, counted: false, matures: '', pay: true, vault: r.id});
   });
   // A stand-in with no entries is dropped once it is not needed; one with entries stays, pointing at its Wealth account.
