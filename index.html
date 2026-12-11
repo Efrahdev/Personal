@@ -30,6 +30,23 @@ function nbNames(path) {
   };
 }
 var NB = nbNames(location.pathname);
+function nbMark(doc, title) {
+  /* Step 0 (Dec 2026): an amber TEST COPY ribbon (and a TEST title) on every screen of the test copy, so it is never
+     taken for the live app. Never called on /budget/. Keep this function the same in index.html, contacts/index.html
+     and reader/js/boot.js (tests/isolation.test.js checks it). */
+  if (title) doc.title = title;
+  var add = function () {
+    if (!doc.body || doc.getElementById('nbRibbon')) return;
+    var m = title && doc.querySelector ? doc.querySelector('meta[name="apple-mobile-web-app-title"]') : null;
+    if (m) m.setAttribute('content', title);
+    var r = doc.createElement('div');
+    r.id = 'nbRibbon'; r.textContent = 'TEST COPY';
+    r.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#f59e0b;color:#1c1300;font:700 11px/18px system-ui,sans-serif;letter-spacing:.08em;padding:0 10px;border-radius:0 0 6px 6px;box-shadow:0 1px 3px rgba(0,0,0,.35)';
+    doc.body.appendChild(r);
+  };
+  if (doc.body) add(); else doc.addEventListener('DOMContentLoaded', add);
+}
+if (!NB.live) nbMark(document, 'Budget TEST');
 </script>
 <meta name="theme-color" content="#f2f3f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#07080c" media="(prefers-color-scheme: dark)">

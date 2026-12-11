@@ -22,6 +22,22 @@ function nbNames(path) {
 }
 // The Reader's names (storage, channel, messages): this classic script runs before the modules, which read self.NB.
 var NB = nbNames(location.pathname);
+function nbMark(doc, title) {
+  /* Step 0 (Dec 2026): an amber TEST COPY ribbon (and a TEST title) on every screen of the test copy, so it is never
+     taken for the live app. Never called on /budget/. Keep this function the same in index.html, contacts/index.html
+     and reader/js/boot.js (tests/isolation.test.js checks it). */
+  if (title) doc.title = title;
+  var add = function () {
+    if (!doc.body || doc.getElementById('nbRibbon')) return;
+    var m = title && doc.querySelector ? doc.querySelector('meta[name="apple-mobile-web-app-title"]') : null;
+    if (m) m.setAttribute('content', title);
+    var r = doc.createElement('div');
+    r.id = 'nbRibbon'; r.textContent = 'TEST COPY';
+    r.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#f59e0b;color:#1c1300;font:700 11px/18px system-ui,sans-serif;letter-spacing:.08em;padding:0 10px;border-radius:0 0 6px 6px;box-shadow:0 1px 3px rgba(0,0,0,.35)';
+    doc.body.appendChild(r);
+  };
+  if (doc.body) add(); else doc.addEventListener('DOMContentLoaded', add);
+}
 /* Runs before the first paint: picks the reading theme so the page never flashes the wrong colours. */
 (function () {
   try {
@@ -35,3 +51,5 @@ var NB = nbNames(location.pathname);
     try { if (window.parent !== window && window.parent.location.origin === location.origin) h.classList.add('embedded'); } catch (e) {}
   } catch (e) { document.documentElement.dataset.rtheme = 'paper'; }
 })();
+// Step 0: on its own a test copy's Reader gets the ribbon (its title is set by the Reader itself); inside the budget app, the app's own ribbon shows.
+if (!NB.live && !document.documentElement.classList.contains('embedded')) nbMark(document);
