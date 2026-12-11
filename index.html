@@ -8839,7 +8839,7 @@ function remOpen() {
     <div class="rem-foot">${remLegend}${perm !== 'granted' && perm !== 'denied' ? '<button type="button" class="btn sm primary" data-act="rem-on">Turn on phone alerts</button>' : ''}</div>`);
   $('#remScrim').hidden = false;
 }
-// Pay: Add entry, filled in from the reminder. Saving it marks the reminder done.
+// Pay: Add entry, filled in from the reminder. Saving it marks the reminder done (a card bill's only once it is cleared).
 function remPay(key) {
   const X = ctx(), now = Date.now(), r = remActive(remAll(X), now).find(x => x.key === key);
   if (!r) { toast('That reminder is already done.'); return; }
@@ -8913,7 +8913,9 @@ function remAfterSave(t, X) {
     }
   }
   if (on || had) remPutItems(items);
-  if (remPaying) { remSet(remPaying, {done: Date.now(), paid: t.id}); remPaying = null; }
+  // A card bill paid from its reminder is never marked done: the ledger decides. The reminder goes by itself once the
+  // bill's remainder is cleared (remCards), and a part payment leaves the rest reminded. Other reminders: done.
+  if (remPaying) { remSet(remPaying, remPaying.startsWith('card:') ? {paid: t.id} : {done: Date.now(), paid: t.id}); remPaying = null; }
   remSoon(300);
 }
 function remDropEntry(txnId) { const R = remState(); if (R.items.some(x => x.id === 'e:' + txnId)) remPutItems(R.items.filter(x => x.id !== 'e:' + txnId)); }
