@@ -356,7 +356,7 @@ a.hint{color:var(--accent);font-weight:600}
 .tin{-webkit-user-select:text;user-select:text;cursor:text}
 .tin.multi{white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;min-height:110px;max-height:40vh}
 .tin.secret{-webkit-text-security:disc}
-.tin[data-type=number],.balrow .tin,.mt.tin,#fdRate,.c-budget{text-align:right}
+.tin[data-type=number],.balrow .tin,.mt.tin,.c-budget{text-align:right}
 select{appearance:none;-webkit-appearance:none;border:0;background:var(--fill-2) var(--chev) no-repeat right 12px center/14px;border-radius:12px;padding:9px 34px 9px 13px;min-height:44px;color:var(--ink);font-weight:500;cursor:pointer;box-shadow:inset 0 0 0 1px var(--rule);transition:box-shadow .2s,background-color .2s}
 select:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent),0 0 0 6px var(--accent-soft)}
 select:disabled{opacity:.5}
@@ -557,7 +557,7 @@ textarea{resize:vertical}
 [data-act="why"]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .list .li.tap{position:relative;padding-right:34px;cursor:pointer}
 .list .li.tap::after{content:"";position:absolute;right:14px;top:50%;width:8px;height:8px;margin-top:-4px;border-right:2px solid var(--ink-3);border-top:2px solid var(--ink-3);transform:rotate(45deg);opacity:.7}
-.li.tap:active,.sec-h.tap:active,.fdcard.tap:active{background:var(--fill-2)}
+.li.tap:active,.sec-h.tap:active{background:var(--fill-2)}
 @media (hover:hover){.li.tap:hover,.sec-h.tap:hover{background:var(--fill-2)}}
 .sec-h.tap{cursor:pointer;transition:background .2s}
 .card.list{overflow:clip}
@@ -748,14 +748,6 @@ details.ct-hist summary::-webkit-details-marker{display:none}
 details.ct-hist summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--ease);margin-left:2px}
 details.ct-hist[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .cardhint{margin:0;font-size:calc(14.5px*var(--fs,1));color:var(--ink);background:var(--accent-soft);border-radius:12px;padding:10px 12px}
-
-/* ---------- FD growth ---------- */
-.fdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-.fdv{display:flex;flex-direction:column;gap:2px;padding:13px 18px;border-top:1px solid var(--rule);min-width:0}
-.fdv .lbl{font-size:calc(13px*var(--fs,1));color:var(--ink-3);font-weight:600}
-.fdv .num{font-family:var(--f-display);font-weight:700;font-size:calc(21px*var(--fs,1));letter-spacing:-.015em}
-.fdv .fds{font-size:calc(13.5px*var(--fs,1));color:var(--ink-3)}
-#fdRate{display:inline-block;width:72px;min-height:34px;padding:5px 8px}
 
 /* ---------- discretionary ---------- */
 #v-disc{padding-bottom:24px}
@@ -1428,16 +1420,14 @@ html.kb .sheet.note.writing:not(.showmeta) .nact,.sheet.note.writing.tight:not(.
 /* ---------- vault ---------- */
 .vbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .vbar .tin,.vbar input{flex:1 1 200px;width:auto;min-width:0;padding-left:40px;background:var(--sheet) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23878ea0' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E") no-repeat 13px center/18px;box-shadow:var(--shade),inset 0 0 0 1px var(--rule);border-radius:14px}
-#vTabs .chipb .cnt{opacity:.75;margin-left:2px}
 .vlists{display:flex;flex-direction:column;gap:24px}
-.vhero{display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:center;padding:18px;border-radius:26px;color:#fff;
-  background:radial-gradient(120% 120% at 100% 0%,var(--hero-glow-1),transparent 52%),linear-gradient(140deg,var(--hero-a),var(--hero-b) 58%,var(--hero-c));box-shadow:0 22px 44px -22px color-mix(in srgb,var(--hero-b) 70%,transparent)}
-.vh-ic{width:46px;height:46px;border-radius:15px;background:rgba(255,255,255,.16);display:grid;place-items:center}.vh-ic svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.vh-t{display:flex;flex-direction:column}.vh-t b{font-size:calc(20px*var(--fs,1));font-weight:700}.vh-t span{font-size:calc(14px*var(--fs,1));opacity:.85}
-.vh-n{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.vh-n button{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:10px 12px;border:0;border-radius:15px;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);color:#fff;font:inherit;font-size:calc(13.5px*var(--fs,1));cursor:pointer;text-align:left;transition:background .2s}
-.vh-n b{font-size:calc(24px*var(--fs,1));font-weight:700;line-height:1.1}
-.vh-n button:active{background:rgba(255,255,255,.24)}
+.vfilt{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin:-2px 0 -4px;font-size:calc(13px*var(--fs,1));color:var(--ink-3)}
+.vfl{display:inline-flex;align-items:baseline;gap:4px;border:0;background:none;color:inherit;font:inherit;font-weight:550;padding:5px 9px;min-height:30px;border-radius:999px;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent;transition:background .2s,color .2s}
+.vfl b{color:var(--ink-2);font-weight:700;font-variant-numeric:tabular-nums}
+.vfl+.vfl::before{content:"";align-self:center;width:3px;height:3px;border-radius:50%;background:var(--rule-2);margin:0 6px 0 -8px}
+.vfl[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}.vfl[aria-pressed="true"] b{color:inherit}
+@media (hover:hover){.vfl:hover{color:var(--ink)}}
+.vfl:active{transform:scale(.96)}.vfl:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .vsec2{display:flex;flex-direction:column;gap:12px}
 .vs-h{display:flex;align-items:center;justify-content:space-between;padding:0 2px;gap:10px}.vs-h h2{margin:0;font-size:calc(19px*var(--fs,1));font-weight:700;display:flex;align-items:center;gap:10px}
 .vs-h h2 .eav{width:32px;height:32px;border-radius:11px}
@@ -1576,7 +1566,6 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
   .tstat{padding:10px}.tstat .v{font-size:calc(17px*var(--fs,1))}.ro-g{gap:6px}.ro{padding:9px 10px}.ro .v{font-size:calc(16px*var(--fs,1))}
   .th-main .v{font-size:calc(36px*var(--fs,1))}
   .srow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main num" "own act"}
-  .fdgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sheet-actions{justify-content:stretch}.sheet-actions .btn{flex:1 1 auto}.sheet-actions .btn.ghost{flex:0 0 auto}
 }
 @media (max-width:760px){
@@ -1705,7 +1694,6 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
   .wx-chip:hover{background:var(--wx-hover)}
   .wx-chip span{font-size:calc(13.5px*var(--fs,1))}.wx-chip b{font-size:calc(21px*var(--fs,1));text-align:left}
 }
-.wx-seg{align-self:flex-start}
 .wx-card{background:var(--sheet);border-radius:24px;box-shadow:var(--shade);border:1px solid var(--rule);overflow:clip}
 .wx-h{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:0 6px}
 .wx-h h2{margin:0;font-family:var(--f-display);font-size:calc(19px*var(--fs,1));font-weight:700;letter-spacing:-.02em}
@@ -1763,14 +1751,15 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
   border:1px solid color-mix(in srgb,#10b981 30%,var(--rule));background:linear-gradient(135deg,color-mix(in srgb,#10b981 13%,var(--sheet)),var(--sheet) 70%);box-shadow:var(--shade);transition:transform .25s var(--spring)}
 .wx-record:active{transform:scale(.985)}
 .wx-record .wx-ic{color:#fff;background:linear-gradient(150deg,#34d399,#059669);box-shadow:0 8px 18px -8px rgba(5,150,105,.7)}
-/* credit cards shortcut: opens Card bills. Tinted by the next bill's urgency: green nothing due, rose a bill waiting, amber within 5 days, red overdue */
+/* credit cards shortcut: opens Card bills. Tinted by the next bill's urgency: green nothing due, rose a bill waiting, amber within 5 days, red overdue.
+   Dec 2026, owner: the amber glowed too much, so the card is neutral (plain sheet, soft-tinted icon, no glow) and the amber is muted; the dot, pill and bar carry the urgency */
 .wx-cc{--kc:#e11d48;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"ic m bd ch" "pay pay pay pay";align-items:center;column-gap:12px;row-gap:12px;padding:14px 14px 15px;border-radius:22px;
-  color:var(--ink);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;border:1px solid color-mix(in srgb,var(--kc) 26%,var(--rule));
-  background:linear-gradient(135deg,color-mix(in srgb,var(--kc) 11%,var(--sheet)),var(--sheet) 72%);box-shadow:var(--shade);transition:transform .25s var(--spring),box-shadow .25s,border-color .25s}
-.wx-cc:hover{box-shadow:var(--shade-2);border-color:color-mix(in srgb,var(--kc) 40%,var(--rule))}.wx-cc:active{transform:scale(.985)}
+  color:var(--ink);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;border:1px solid color-mix(in srgb,var(--kc) 14%,var(--rule));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--kc) 4%,var(--sheet)),var(--sheet) 60%);box-shadow:var(--shade);transition:transform .25s var(--spring),box-shadow .25s,border-color .25s}
+.wx-cc:hover{box-shadow:var(--shade-2);border-color:color-mix(in srgb,var(--kc) 26%,var(--rule))}.wx-cc:active{transform:scale(.985)}
 .wx-cc:focus-visible{outline:2px solid var(--kc);outline-offset:3px}
-.wx-cc.t-good{--kc:var(--good)}.wx-cc.t-warn{--kc:var(--warn)}.wx-cc.t-bad{--kc:var(--bad)}
-.wx-cc .wx-ic{grid-area:ic;color:#fff;background:linear-gradient(150deg,color-mix(in srgb,var(--kc) 72%,#fff),var(--kc));box-shadow:0 8px 18px -8px color-mix(in srgb,var(--kc) 75%,transparent)}
+.wx-cc.t-good{--kc:var(--good)}.wx-cc.t-warn{--kc:color-mix(in srgb,var(--warn) 70%,#8b8680)}.wx-cc.t-bad{--kc:var(--bad)}
+.wx-cc .wx-ic{grid-area:ic;color:color-mix(in srgb,var(--kc) 82%,var(--ink));background:color-mix(in srgb,var(--kc) 13%,var(--sheet));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent)}
 .wx-cc .wx-m{grid-area:m;display:flex;flex-direction:column;gap:1px;min-width:0}
 .wx-cc-l{font-size:calc(13px*var(--fs,1));font-weight:650;color:var(--ink-3);letter-spacing:.01em}
 .wx-cc .wx-m b{font-family:var(--f-display);font-size:calc(22px*var(--fs,1));font-weight:750;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1779,19 +1768,19 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
 .wx-cc-bd .wx-cc-more{--kc:var(--ink-3);font-size:min(calc(11px*var(--fs,1)),12px)}
 .wx-cc .wx-chev{grid-area:ch}
 .wx-cc-pay{grid-area:pay;display:flex;align-items:center;gap:8px;min-width:0;font-size:calc(14px*var(--fs,1));font-weight:600}
-.wx-cc-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--kc);box-shadow:0 0 0 3px color-mix(in srgb,var(--kc) 20%,transparent)}
+.wx-cc-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--kc)}
 .wx-cc.t-bad .wx-cc-dot{animation:ccPulse 2s ease-in-out infinite}
 .wx-cc-t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wx-cc-pill{flex:0 0 auto;margin-left:auto;padding:3px 9px;border-radius:999px;font-size:calc(12px*var(--fs,1));font-weight:700;white-space:nowrap;
-  color:color-mix(in srgb,var(--kc) 78%,var(--ink));background:color-mix(in srgb,var(--kc) 14%,transparent)}
+  color:color-mix(in srgb,var(--kc) 70%,var(--ink));background:color-mix(in srgb,var(--kc) 11%,transparent)}
 .wx-cc-bar{grid-column:1/-1;display:flex;gap:3px;height:8px;margin-top:-2px;border-radius:999px;overflow:hidden;background:var(--fill)}
 .wx-cc-bar i{display:block;min-width:4px;border-radius:999px;transform-origin:left center}
-.wx-cc .b1{background:var(--kc)}.wx-cc .b2{background:color-mix(in srgb,var(--kc) 48%,var(--sheet))}.wx-cc .b3{background:color-mix(in srgb,var(--kc) 22%,var(--sheet))}
+.wx-cc .b1{background:color-mix(in srgb,var(--kc) 82%,var(--sheet))}.wx-cc .b2{background:color-mix(in srgb,var(--kc) 42%,var(--sheet))}.wx-cc .b3{background:color-mix(in srgb,var(--kc) 20%,var(--sheet))}
 .wx-cc.t-good .b1,.wx-cc.t-good .b2{background:color-mix(in srgb,var(--kc) 55%,var(--sheet))}
 .wx-cc-lg{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:-4px;font-size:calc(12.5px*var(--fs,1));color:var(--ink-2)}
 .wx-cc-lg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.wx-cc-lg i{width:8px;height:8px;border-radius:3px;display:inline-block}
 .wx-cc-lg b{color:var(--ink);font-weight:650}
-@keyframes ccPulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--kc) 8%,transparent)}}
+@keyframes ccPulse{50%{opacity:.45}}
 @media (prefers-reduced-motion:no-preference){.view.enter .wx-cc{animation:wxIn .55s var(--ease-out) both;animation-delay:60ms}.view.enter .wx-cc-bar i{animation:wxGrow .8s var(--ease-out) both .25s}}
 @media (prefers-reduced-motion:reduce){.wx-cc.t-bad .wx-cc-dot{animation:none}}
 /* balance history timeline */
@@ -3815,30 +3804,6 @@ function budgetLeft(X) {
   const rows = state.config.categories.filter(c => c.type === 'Expense' && !c.unplanned && budgetOf(c, 0, key) > 0).map(c => { const b = budgetOf(c, 0, key), sp = T.byCat[c.id] || 0; return {c, b, sp, left: Math.max(0, b - sp)}; });
   return {key, rows, budget: rows.reduce((a, r) => a + r.b, 0), spent: T.exp, left: rows.reduce((a, r) => a + r.left, 0)};
 }
-// FDs: months until a "Matures" text such as "About Nov 2032", "Mar-2031" or "2030" (a bare year counts as its end).
-function monthsTo(text) {
-  const t = String(text || ''), y = t.match(/(19|20)\d{2}/); if (!y) return null;
-  const mi = MON.findIndex(m => new RegExp('\\b' + m, 'i').test(t)), now = parseYmd(todayStr());
-  const n = (+y[0] - now.getFullYear()) * 12 + ((mi >= 0 ? mi : 11) - now.getMonth());
-  return n > 0 ? {n, label: (mi >= 0 ? MON[mi] + ' ' : '') + y[0]} : null;
-}
-function fdHtml(X) {
-  const rate = Math.min(30, Math.max(0, +readPref().fdRate || 7)), r = rate / 100 / 12, grow = (p, m) => p * Math.pow(1 + r, m);
-  const fds = state.config.accounts.filter(a => !a.pay && a.cls === 'FD' && X.latest[a.id] && X.latest[a.id].v > 0);
-  if (!fds.length) return `<section class="card"><div class="empty">No FD balances yet. Accounts of kind <b>FD</b> (Setup → Accounts) appear here once you record their balances.</div></section>`;
-  const rows = fds.map(a => { const P = X.latest[a.id].v, mt = monthsTo(a.matures); return {a, P, date: X.latest[a.id].date, mt, int: P * r, y1: grow(P, 12), y3: grow(P, 36), y5: grow(P, 60), mat: mt ? grow(P, mt.n) : null}; });
-  const sum = k => rows.reduce((s, x) => s + (x[k] || 0), 0);
-  const box = (lbl, v, sub) => `<div class="fdv"><span class="lbl">${lbl}</span><span class="num">${v == null ? '—' : rs(v)}</span>${sub ? `<span class="fds">${esc(sub)}</span>` : ''}</div>`;
-  const card = (title, sub, x, k) => `<section class="card fdcard tap"${whyAttr(k)}><div class="sec-h"><h2>${esc(title)}</h2><span class="hint">${esc(sub)}</span></div><div class="fdgrid">
-      ${box('Today', x.P)}${box('Interest this month', x.int)}${box('In 1 year', x.y1)}${box('In 3 years', x.y3)}${box('In 5 years', x.y5)}${box('At maturity', x.mat, x.mt ? x.mt.label : 'no maturity date')}</div></section>`;
-  const total = {P: sum('P'), int: sum('int'), y1: sum('y1'), y3: sum('y3'), y5: sum('y5'), mat: rows.some(x => x.mat == null) ? null : sum('mat'), mt: null};
-  return `<div class="card" style="padding:12px 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="hint">Compounded monthly at</span>
-      <input id="fdRate" type="text" inputmode="decimal" value="${rate}" aria-label="Interest rate per year" style="width:54px;border:1px solid var(--rule-2);background:var(--sheet);border-radius:6px;padding:4px 6px;text-align:right">
-      <span class="hint">% a year · value after m months = balance × (1 + rate ÷ 12)<sup>m</sup></span></div>
-    ${rows.length > 1 ? card('All FDs', rows.length + ' FDs', Object.assign(total, {mt: rows.every(x => x.mt) ? {label: 'each at its own date'} : null}), 'fd:all') : ''}
-    ${rows.map(x => card(x.a.name, 'balance as of ' + fmtDM(x.date), x, 'fd:' + x.a.id)).join('')}
-    <p class="hint" style="margin:0">Starts from each FD's latest recorded balance. "At maturity" uses the Matures date in Setup → Accounts.</p>`;
-}
 const KIND_LABEL = {Bank: 'Bank accounts', FD: 'Fixed deposits', Bond: 'Bonds', Retirement: 'Retirement', Equity: 'Shares', ETF: 'ETFs', Gold: 'Gold', Cash: 'Cash', Property: 'Property', Loan: 'Loans', Owed: 'Money owed', Other: 'Other'};
 const balNote = L => !L ? 'no balance yet' : L.moves && L.moves.length ? `${rs(L.rec)} on ${fmtDM(L.date)} ${L.delta < 0 ? '−' : '+'} ${rs(Math.abs(L.delta))}` : 'as of ' + fmtDM(L.date);
 // Everything Wealth shows, worked out once so the screen and the breakdowns always agree.
@@ -3926,7 +3891,6 @@ function wxCardHtml(Ls) {
 }
 function renderWealth(X) {
   const W0 = wealthCalc(X), {accts, nw, liquid, debts, hasAny, cardLs, cardOwed, bl, series, cover} = W0;
-  const view = readPref().wealthView === 'fd' ? 'fd' : 'nw';
   const gross = W0.liqAssets + W0.nonLiq;
   const last = series[series.length - 1], prev = series[series.length - 2];
   const delta = last && prev ? last.nw - prev.nw : null, pct = delta != null && prev.nw ? delta / Math.abs(prev.nw) * 100 : null;
@@ -3940,9 +3904,7 @@ function renderWealth(X) {
       <div class="wx-chip"${whyAttr('w-debt')}><span>Liabilities</span><b>${rs(-debts)}</b><small>Loans, cards, money owed</small></div>
       <div class="wx-chip"${whyAttr('w-gross')}><span>Gross assets</span><b>${rs(gross)}</b><small>Before liabilities</small></div>
     </div></section>`;
-  const tabs = `<div class="seg wx-seg" role="group" aria-label="Wealth view"><button type="button" class="segb" data-act="w-view" data-v="nw" aria-pressed="${view === 'nw'}">Net worth</button><button type="button" class="segb" data-act="w-view" data-v="fd" aria-pressed="${view === 'fd'}">FD growth</button></div>`;
   const ccHtml = wxCardHtml(cardLs);
-  if (view === 'fd') { paint($('#v-wealth'), `<div class="wx">${hero}${ccHtml}${tabs}${fdHtml(X)}</div>`); return; }
   const v = a => X.latest[a.id] ? X.latest[a.id].v : 0;
   const groupsDef = wealthGroups(X);
   // tiles
@@ -3987,20 +3949,13 @@ function renderWealth(X) {
     return `<li class="wx-snap"${whyAttr('w-snap:' + s.date)}><span class="wx-dot" aria-hidden="true"></span><span class="wx-m"><b>${fmtDay(dt)} ${dt.getFullYear()}</b><small>${Object.keys(s.values || {}).filter(id => !isTimeKey(id)).length} accounts</small></span>
       <span class="wx-v"><b class="num">${p ? rs(p.nw) : ''}</b>${d != null ? `<em class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${rs(Math.abs(d))}</em>` : ''}</span>
       <button class="wx-del" type="button" data-act="del-snap" data-date="${esc(s.date)}" aria-label="Delete the ${esc(fmtDay(dt))} snapshot"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></li>`; }).join('');
-  paint($('#v-wealth'), `<div class="wx">${hero}${ccHtml}${tabs}
+  paint($('#v-wealth'), `<div class="wx">${hero}${ccHtml}
     <div class="wx-cols">${sections}</div>
     <section class="wx-card wx-trend"><div class="wx-h in"><h2>Net worth on the days you recorded balances</h2><span>Today's headline also takes off this month's budget still to spend.</span></div>${chart}</section>
     ${record}
     <section class="wx-card"><div class="wx-h in"><h2>Balance history</h2><span>One per cycle end is enough</span></div>${hist ? `<ol class="wx-tl">${hist}</ol>` : '<div class="empty">None yet.</div>'}</section>
   </div>`);
 }
-document.addEventListener('click', ev => {
-  const b = ev.target.closest('[data-act="w-view"]'); if (!b) return;
-  writePref({wealthView: b.dataset.v}); renderWealth(ctx());
-});
-document.addEventListener('change', ev => {
-  if (ev.target && ev.target.id === 'fdRate') { const v = parseFloat(String(ev.target.value).replace(',', '.')); if (v > 0 && v <= 30) writePref({fdRate: v}); renderWealth(ctx()); }
-});
 
 
 /* ---------- notes ----------
@@ -5974,22 +5929,6 @@ function whyBuild(k) {
     W0.cardLs.forEach(L => { const o = cardOwedAsOf(L, arg); if (Math.abs(o) > 0.004) lines.push({label: L.card.name, sub: 'credit card owed on that day', v: -o, k: 'card:' + L.card.id}); });
     const p = W0.series.find(z => z.date === arg); if (!p) return null;
     return {title: 'Net worth on ' + fmtDate(arg), head: 'From the balances you recorded', value: rs(p.nw), sections: [{title: 'Added and taken off', note: 'Accounts not in this snapshot use their last earlier balance.', lines, total: {label: 'Net worth', v: p.nw}}]};
-  }
-  if (kind === 'fd') {
-    const rate = Math.min(30, Math.max(0, +readPref().fdRate || 7)), r = rate / 100 / 12;
-    const fds = state.config.accounts.filter(a => !a.pay && a.cls === 'FD' && X.latest[a.id] && X.latest[a.id].v > 0 && (arg === 'all' || a.id === arg));
-    if (!fds.length) return null;
-    const P = sum(fds, a => X.latest[a.id].v), f = m => sum(fds, a => X.latest[a.id].v * Math.pow(1 + r, m));
-    const secs = [];
-    if (fds.length > 1) secs.push({title: 'FDs added up', lines: fds.map(a => acctLine(a, X)), total: {label: 'Today', v: P}});
-    secs.push({title: 'Monthly compounding at ' + rate + '% a year', note: 'Each month adds the yearly rate ÷ 12 to the month before.', lines: [
-      {label: 'Interest this month', sub: rs(P) + ' × ' + rate + '% ÷ 12', text: rs(P * r)},
-      {label: 'In 1 year', sub: 'balance × (1 + ' + rate + '% ÷ 12)^12', text: rs(f(12))},
-      {label: 'In 3 years', sub: 'balance × (1 + ' + rate + '% ÷ 12)^36', text: rs(f(36))},
-      {label: 'In 5 years', sub: 'balance × (1 + ' + rate + '% ÷ 12)^60', text: rs(f(60))}].concat(fds.map(a => { const mt = monthsTo(a.matures); return mt
-        ? {label: (fds.length > 1 ? a.name + ' at maturity' : 'At maturity'), sub: mt.label + ' · ' + mt.n + ' months · balance × (1 + ' + rate + '% ÷ 12)^' + mt.n, text: rs(X.latest[a.id].v * Math.pow(1 + r, mt.n))}
-        : {label: (fds.length > 1 ? a.name + ' at maturity' : 'At maturity'), sub: 'no Matures date in Setup', text: '—'}; }))});
-    return {title: fds.length > 1 ? 'All FDs' : fds[0].name, head: 'Today', value: rs(P), sections: secs};
   }
   if (kind === 'c-owed' || kind === 'c-due' || kind === 'c-next') {
     if (!W0.cardLs.length) return null;
@@ -9024,7 +8963,7 @@ function renderVault() {
   const open = isOpenMode();
   paint(el, `<div class="vbar"><input id="vQ" type="search" placeholder="Search the vault" aria-label="Search the vault" value="${esc(V.q)}" autocomplete="off">
       ${open ? '' : '<button class="btn" type="button" data-act="v-lock">🔒 Lock</button>'}</div>
-    <div class="chips" id="vTabs" role="group" aria-label="Show"></div>
+    <div class="vfilt" id="vTabs" role="group" aria-label="Show"></div>
     <p class="hint" style="margin:0">Tap a card to see every detail and copy it. <span id="vSync"></span></p>
     <div id="vLists" class="vlists"></div>
     ${open ? '' : `<div class="row-actions" style="padding:0"><button class="btn sm" type="button" data-act="v-pass">Change passphrase</button></div>`}`);
@@ -9118,20 +9057,24 @@ function vPersonalRow(r) {
       ${r.c[1] ? `<button class="vcp" type="button" data-act="v-copy" data-id="${r.id}" data-i="1" aria-label="Copy ID">${COPY_ICON}</button>` : ''}
       <span class="vchev" aria-hidden="true">${on ? '▴' : '▾'}</span></div>${on ? vDetails(r, VAULT_TABLES[2]) : ''}</div>`;
 }
+/* Vault filters (Dec 2026, owner: no totals card, just small text with the numbers that filters when tapped).
+   One quiet line of labels, "26 in all · 12 cards · 4 accounts · 9 personal · 1 Aadhaar · 1 Voter"; the one showing is
+   highlighted. Tapping a label shows only that kind; tapping it again (or "in all") shows everything. */
+const VAULT_FILTERS = [['cards', 'card', 'cards'], ['banks', 'account', 'accounts'], ['personal', 'personal', 'personal'], ['aadhaar', 'Aadhaar', 'Aadhaar'], ['voter', 'Voter', 'Voter']];
+function vFiltHtml(tab, n) {
+  const lab = (k, num, word) => `<button type="button" class="vfl" data-act="v-tab" data-t="${k}" aria-pressed="${tab === k}"><b>${num}</b> ${esc(word)}</button>`;
+  return lab('all', n.all || 0, 'in all') + VAULT_FILTERS.filter(([k]) => k === tab || !(k === 'aadhaar' || k === 'voter') || n[k] > 0)
+    .map(([k, one, many]) => lab(k, n[k] || 0, n[k] === 1 ? one : many)).join('');
+}
 function renderVaultLists() {
   const box = $('#vLists'); if (!box) return;
   const q = V.q.trim().toLowerCase(), broken = V.rows.filter(r => r.t === 'broken').length;
   const SUBS = {aadhaar: {label: 'Aadhaar', test: r => /a{1,2}dh?a{1,2}r/i.test(String(r.c[0] || ''))}, voter: {label: 'Voter', test: r => /voter|epic/i.test(String(r.c[0] || ''))}};
   const tab = ['cards', 'banks', 'personal', 'aadhaar', 'voter'].includes(readPref().vaultTab) ? readPref().vaultTab : 'all', sub = SUBS[tab];
   const count = k => SUBS[k] ? V.rows.filter(r => r.t === 'personal' && SUBS[k].test(r)).length : V.rows.filter(r => r.t === k).length;
-  const tabBtn = (k, label, n) => `<button type="button" class="chipb" data-act="v-tab" data-t="${k}" aria-pressed="${tab === k}">${esc(label)} <span class="cnt">${n}</span></button>`;
   const tabs = $('#vTabs');
-  if (tabs) paint(tabs, tabBtn('all', 'All', V.rows.filter(r => r.t !== 'broken').length) + VAULT_TABLES.map(t => tabBtn(t.k, t.k === 'personal' ? 'Personal' : t.k === 'banks' ? 'Bank accounts' : t.title, count(t.k))).join('')
-    + Object.entries(SUBS).map(([k, x]) => tabBtn(k, x.label, count(k))).join(''));
-  const hero = tab === 'all' && !q ? `<div class="vhero"><div class="vh-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6l-8-3Z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></svg></div>
-      <div class="vh-t"><b>Your vault</b><span>Locked on this phone before it goes to Google</span></div>
-      <div class="vh-n"><button type="button" data-act="v-tab" data-t="cards"><b>${count('cards')}</b>cards</button><button type="button" data-act="v-tab" data-t="banks"><b>${count('banks')}</b>accounts</button><button type="button" data-act="v-tab" data-t="personal"><b>${count('personal')}</b>personal</button></div></div>` : '';
-  paint(box, hero + VAULT_TABLES.filter(t => tab === 'all' || t.k === tab || (sub && t.k === 'personal')).map(t => {
+  if (tabs) paint(tabs, vFiltHtml(tab, {all: V.rows.filter(r => r.t !== 'broken').length, cards: count('cards'), banks: count('banks'), personal: count('personal'), aadhaar: count('aadhaar'), voter: count('voter')}));
+  paint(box, VAULT_TABLES.filter(t => tab === 'all' || t.k === tab || (sub && t.k === 'personal')).map(t => {
     let list = V.rows.filter(r => r.t === t.k && (!sub || sub.test(r))).sort((a, b) => String(a.c[0] || '').localeCompare(String(b.c[0] || '')) || String(a.c[1] || '').localeCompare(String(b.c[1] || '')));
     const total = list.length;
     if (q) list = list.filter(r => r.c.some(v => String(v || '').toLowerCase().includes(q)));
@@ -9384,7 +9327,7 @@ document.addEventListener('click', ev => {
   if (a === 'v-retry') { V.err = ''; V.loaded = false; renderVault(); return; }
   if (!V.key && a !== 'v-close') return;
   if (a === 'v-lock') lockVault('Vault locked');
-  else if (a === 'v-tab') { writePref({vaultTab: b.dataset.t}); renderVaultLists(); window.scrollTo({top: 0}); }
+  else if (a === 'v-tab') { const cur = readPref().vaultTab || 'all'; writePref({vaultTab: b.dataset.t === cur ? 'all' : b.dataset.t}); renderVaultLists(); } // tap the label showing again: everything
   else if (a === 'v-row') {
     if (ev.target.closest('.vf2, .vedit')) return;
     if (window.getSelection && String(window.getSelection())) return; // let people select text without toggling
