@@ -1969,14 +1969,13 @@ body[data-view="overview"] .ovnfab .nf-spark{animation:nfSpark .9s ease 1.05s bo
    bar under them across the full width. From 460px of card: name, bar and amount side by side, in fixed columns.
    Either way every bar starts and ends in the same place, so a budget's track is always the same length (full = its
    budget) and the even-pace marks line up into one line running down the card. */
-.bchart{--wash:#6366f1;--wash2:#0ea5e9;container-type:inline-size;padding-bottom:12px}
-.bchart .ovx-chips{margin-top:8px}
-.bc-rows{margin-top:6px}
-.bc-hd{position:relative;height:18px;margin-top:12px;font-size:calc(11.5px*var(--fs,1));font-weight:650;color:var(--ink-3);letter-spacing:.01em}
+.bchart{--wash:#6366f1;--wash2:#0ea5e9;container-type:inline-size}
+.bchart .ovsec-b{padding:0 16px 8px}
+.bc-hd{position:relative;height:16px;margin-top:-4px;font-size:calc(11.5px*var(--fs,1));font-weight:650;color:var(--ink-3);letter-spacing:.01em}
 .bc-hd .bc-bar{position:relative;display:block;height:100%}
 .bc-pl{position:absolute;bottom:1px;left:calc(var(--p)*1%);transform:translateX(calc(var(--p)*-1%));white-space:nowrap}
 .bc-hd+.bc-rows{margin-top:2px}
-.bc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n v" "b b";column-gap:10px;row-gap:7px;align-items:center;padding:8px 6px 9px;margin:0 -6px;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s}
+.bc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n v" "b b";column-gap:10px;row-gap:5px;align-items:center;padding:6px 6px 7px;margin:0 -6px;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s}
 @media (hover:hover){.bc-row:hover{background:var(--fill-2)}}
 .bc-row:active{background:var(--fill-2)}
 .bc-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -2001,22 +2000,23 @@ body[data-view="overview"] .ovnfab .nf-spark{animation:nfSpark .9s ease 1.05s bo
 .bc-ov{position:absolute;top:0;height:10px;box-sizing:border-box;border-left:2px solid transparent;background:var(--bad) padding-box;border-radius:0 99px 99px 0;background-clip:padding-box}
 .bc-ov.cut{border-radius:0;clip-path:polygon(0 0,100% 0,calc(100% - 4px) 25%,100% 50%,calc(100% - 4px) 75%,100% 100%,0 100%)}
 .bc-pace{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);opacity:.55;z-index:1;pointer-events:none}
-.bc-disc{margin-top:6px;border-top:1px solid var(--rule);border-radius:0 0 12px 12px;padding-top:12px}
+.bc-disc{margin-top:4px;border-top:1px solid var(--rule);border-radius:0 0 12px 12px;padding-top:9px}
 .bc-disc .bc-pace{opacity:.4}
-.bc-out{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:6px;padding:10px 0 2px;border-top:1px solid var(--rule);font-size:calc(13px*var(--fs,1));color:var(--ink-2)}
+.bc-out{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:4px;padding:8px 0 2px;border-top:1px solid var(--rule);font-size:calc(13px*var(--fs,1));color:var(--ink-2)}
 .bc-ol{display:inline-flex;align-items:baseline;font-weight:650;color:var(--pur-ink)}
 .bc-oi{cursor:pointer;font-weight:550;border-radius:6px}.bc-oi b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 @media (hover:hover){.bc-oi:hover{color:var(--ink)}}
-.bc-cash{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:14px;cursor:pointer;-webkit-tap-highlight-color:transparent;
-  background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 12%,var(--sheet-2)),var(--sheet-2) 70%);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--rule));transition:transform .2s var(--spring)}
-.bc-cash:active{transform:scale(.98)}
-.bc-cash .eav{width:30px;height:30px;border-radius:10px}.bc-cash .eav .ic{width:17px;height:17px}
-.bc-cm{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;line-height:1.25}
-.bc-cm b{font-size:calc(14px*var(--fs,1));font-weight:650;color:var(--ink-2)}
-.bc-cm small{font-size:calc(12px*var(--fs,1));color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bc-cash>b{font-family:var(--f-display);font-weight:700;font-size:calc(16px*var(--fs,1));white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Cash in hand: its own small card under the chart; tapping opens every cash movement (whyCash) */
+.cashc{display:flex;align-items:center;gap:11px;padding:11px 12px 11px 14px;border-radius:20px;cursor:pointer;-webkit-tap-highlight-color:transparent;--wash:var(--accent);--wash2:#14b8a6;transition:transform .2s var(--spring),box-shadow .25s}
+.cashc:active{transform:scale(.985)}
+@media (hover:hover){.cashc:hover{box-shadow:var(--shade-2)}}
+.cashc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cashc .eav{width:30px;height:30px;border-radius:10px}.cashc .eav .ic{width:17px;height:17px}
+.cashc-l{flex:1 1 auto;min-width:0;font-size:calc(14.5px*var(--fs,1));font-weight:650;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cashc>b{font-family:var(--f-display);font-weight:700;font-size:calc(17px*var(--fs,1));letter-spacing:-.01em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cashc-go{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--fill-2);color:var(--ink-2)}.cashc-go .ic{width:15px;height:15px;stroke-width:2.4}
 @container (min-width:460px){
-  .bc-row{grid-template-columns:var(--bc-nw) minmax(0,1fr) var(--bc-vw);grid-template-areas:"n b v";column-gap:14px;align-items:stretch;padding:0 6px;min-height:46px}
+  .bc-row{grid-template-columns:var(--bc-nw) minmax(0,1fr) var(--bc-vw);grid-template-areas:"n b v";column-gap:14px;align-items:stretch;padding:0 6px;min-height:40px}
   .bchart{--bc-nw:calc(150px*var(--fs,1));--bc-vw:calc(132px*var(--fs,1))}
   .bc-n,.bc-v{align-self:center}
   .bc-v{flex-direction:column;align-items:flex-end;gap:1px}
@@ -2024,7 +2024,7 @@ body[data-view="overview"] .ovnfab .nf-spark{animation:nfSpark .9s ease 1.05s bo
   .bc-ov{top:50%;margin-top:-5px}
   .bc-pace{top:0;bottom:0;opacity:.4}
   .bc-disc .bc-pace{top:30%;bottom:30%}
-  .bc-disc{padding-top:6px;min-height:54px}
+  .bc-disc{padding-top:4px;min-height:46px}
   .bc-hd{display:grid;grid-template-columns:var(--bc-nw) minmax(0,1fr) var(--bc-vw);column-gap:14px;padding:0 6px;margin-left:-6px;margin-right:-6px}
   .bc-hd .bc-bar{grid-column:2}
 }
@@ -3587,8 +3587,8 @@ function renderOverview(X) {
   const chart = budgetChartHtml(X, T, key);
 
   const inst = coarse.matches && !isInstalled() && !readPref().instHide ? `<div class="inst"><span class="mt-ic"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg></span><span class="it"><b>Install the app</b><span>Full screen, with a clean keyboard and no web address above it.</span></span><button class="btn sm primary" type="button" data-act="install-go">Install</button><button class="ix" type="button" data-act="inst-x" aria-label="Not now"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>` : '';
-  paint($('#v-overview'), `${inst}${kpis}${wealthLinkHtml(X)}${chart ? '' : '<div class="card empty">No entries in ' + cycleLabel(key) + ' yet.</div>'}
-    ${(() => { const nt = netStripHtml(X), cs = cardStripHtml(X), bs = bankStripHtml(X); return chart || nt || cs || bs ? `<div class="wx ov-wx">${chart}${nt}${cs}${bs}</div>` : ''; })()}`);
+  paint($('#v-overview'), `${inst}${kpis}${wealthLinkHtml(X)}${chart || cashInHand(X).any ? '' : '<div class="card empty">No entries in ' + cycleLabel(key) + ' yet.</div>'}
+    ${(() => { const cc = cashCardHtml(X), nt = netStripHtml(X), cs = cardStripHtml(X), bs = bankStripHtml(X); return chart || cc || nt || cs || bs ? `<div class="wx ov-wx">${chart}${cc}${nt}${cs}${bs}</div>` : ''; })()}`);
   maskMoney($('#v-overview')); fitNums($('#v-overview'));
   if ($('#v-overview').classList.contains('enter')) wcCount($('#v-overview'));
 }
@@ -3621,8 +3621,8 @@ function budgetChart(X, T, key) {
     n: {bad: count('bad'), warn: count('warn'), good: count('good'), under: rows.filter(x => x.under).length}};
 }
 function budgetChartHtml(X, T, key) {
-  const M = budgetChart(X, T, key), ch = cashInHand(X);
-  if (!M.rows.length && !M.out.length && !M.disc && !ch.any) return '';
+  const M = budgetChart(X, T, key);
+  if (!M.rows.length && !M.out.length && !M.disc) return '';
   const tw = 100 / M.scale, f = M.f, paceOn = f > 0 && f < 1;
   const p = n => (+n).toFixed(2) + '%';
   // One bar: the budget track (always tw% wide), the used part inside it, and any overspend past its end.
@@ -3646,13 +3646,9 @@ function budgetChartHtml(X, T, key) {
       + bar(r, st || 'pur', `Discretionary ${D.year}: ${rs(D.spent)}${D.budget != null ? ' of ' + rs(D.budget) + ' for the year' : ', no yearly budget yet'}`, D.budget > 0 && M.disc.f > 0 && M.disc.f < 1 ? M.disc.f : null)
       + (D.budget == null ? `<span class="bc-v"><b class="num">${rs(D.spent)}</b><small>spent · no yearly budget</small></span>` : val(Math.abs(left), st, r, false)) + '</div>'; }
   const outLine = M.out.length ? `<div class="bc-out"><span class="bc-ol">${sdot('pur')}No budget</span>${M.out.map(o => `<span class="bc-oi"${whyAttr(o.k)}>${esc(o.name)} <b class="num">${rs(o.v)}</b></span>`).join('')}</div>` : '';
-  const cash = ch.any ? `<div class="bc-cash"${whyAttr(ch.accts.length === 1 ? 'w-acct:' + ch.accts[0].id : 'ov-cash')}><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span><span class="bc-cm"><b>Cash in hand</b><small>${ch.accts.length === 1 ? balNote(X.latest[ch.accts[0].id]) : 'recorded ' + fmtDM(ch.date) + ' in Wealth'}</small></span><b class="num">${rs(ch.v)}</b></div>` : '';
-  const chip = (n, st, w) => n ? `<span class="ovx-chip ${st}">${sdot(st)}<b>${n}</b> ${w}</span>` : '';
-  const chips = M.rows.length ? `<div class="ovx-chips">${chip(M.n.bad, 'bad', 'over')}${chip(M.n.warn, 'warn', 'running fast')}${chip(M.n.good, 'good', 'on track')}${M.n.under ? `<span class="ovx-chip"><b>${M.n.under}</b> underused</span>` : ''}</div>` : '';
-  const sum = [M.n.bad && M.n.bad + ' over', M.n.warn && M.n.warn + ' running fast', M.n.good && M.n.good + ' on track'].filter(Boolean).join(', ');
-  return `<section class="ovx bchart" aria-label="Spending in ${esc(cycleLabel(key))}${sum ? ': ' + sum : ''}">
-    <div class="ovx-top"><span class="ovx-lbl">Spending</span><span class="ovx-tag">${esc(cycleLabel(key))}</span></div>
-    ${chips}${head}${rows}${disc}${outLine}${cash}</section>`;
+  // Folded, the line says what matters most; open, the bars say it (owner: no summary line inside the card).
+  const meta = M.n.bad ? [M.n.bad + ' over', 'bad'] : M.n.warn ? [M.n.warn + ' running fast', 'warn'] : M.rows.length ? ['On track', 'good'] : ['', ''];
+  return ovSec('spend', 'bchart', 'Spending', meta[0], 'meta' + (meta[1] ? ' ' + meta[1] : ''), `${head}${rows}${disc}${outLine}`);
 }
 
 /* The way into Wealth from Overview (Wealth left the bottom bar for the Vault, Nov 2026). It sits right under the
@@ -5808,6 +5804,24 @@ function whyAcct(id, X) {
   secs.push({title: 'How it counts', lines: how});
   return {title: a.name, head: live ? 'Balance now' : L ? 'Balance on ' + fmtDate(L.date) : 'Balance', value: L ? rs(L.v) : '—', sections: secs, btn: {act: 'set-one', id: a.id, label: L ? 'Update balance' : 'Record a balance'}};
 }
+/* Cash in hand (Dec 2026, owner: "when I click on that, I should see all the cash in hand movement"). Today's figure
+   by account, then every entry that moved cash, newest first, a section per month with what came in and went out. */
+function whyCash(X) {
+  const ch = cashInHand(X), ids = cashAccts().map(a => a.id), today = todayStr(), byM = {};
+  X.txns.forEach(t => { if (t.date > today) return; moneyMoves(t, X).forEach(m => { if (ids.includes(m.id)) { const k = cycleKeyOf(t.date); (byM[k] = byM[k] || []).push({t, v: m.v}); } }); });
+  const months = Object.keys(byM).sort().reverse().map(k => { const ms = byM[k].sort((a, b) => byDateDesc(a.t, b.t)), inn = sum(ms.filter(m => m.v > 0), m => m.v), out = sum(ms.filter(m => m.v < 0), m => -m.v);
+    return {title: cycleLabel(k), note: 'In ' + rs(inn) + ' · out ' + rs(out), lines: ms.map(m => entLine(m.t, X, m.v)), total: {label: 'Money in − money out', v: inn - out}}; });
+  const secs = [{title: 'Cash in hand now', note: 'Each account counts from the balance you last recorded, plus every entry after it.', lines: ch.accts.map(a => acctLine(a, X)), total: {label: 'Cash in hand', v: ch.v}}]
+    .concat(months.length ? months : [{title: 'Movements', lines: [{label: 'No cash entries yet', text: ''}]}]);
+  return {title: 'Cash in hand', head: ch.any ? 'Recorded ' + fmtDM(ch.date) + ' in Wealth, plus entries since' : 'Record a cash balance in Wealth', value: rs(ch.v), sections: secs,
+    btn: ch.accts.length === 1 ? {act: 'set-one', id: ch.accts[0].id, label: 'Update balance'} : undefined};
+}
+// A small card of its own on Overview, under the Spending chart: Cash in hand and the amount; tapping opens whyCash.
+function cashCardHtml(X) {
+  const ch = cashInHand(X); if (!ch.any) return '';
+  return `<div class="ovx cashc"${whyAttr('ov-cash')} aria-label="Cash in hand ${rs(ch.v)}, see every movement"><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span>`
+    + `<span class="cashc-l">Cash in hand</span><b class="num">${rs(ch.v)}</b><span class="cashc-go" aria-hidden="true"><svg class="ic"><use href="#i-right"/></svg></span></div>`;
+}
 const acctLine = (a, X, v) => { const L = X.latest[a.id];
   return {label: a.name, sub: [a.owner, a.cls, balNote(L)].filter(Boolean).join(' · '), v: v == null ? (L ? L.v : 0) : v, k: 'w-acct:' + a.id}; };
 const cardLines = (W0, neg) => W0.cardLs.map(L => ({label: L.card.name, sub: 'credit card · billed + not yet billed', v: neg ? -L.owed : L.owed, k: 'card:' + L.card.id}));
@@ -5873,10 +5887,7 @@ function whyBuild(k) {
       secs.push({title: 'Yearly budget', note: 'Discretionary counts against its yearly budget, not in this month’s Spent or Saved.', lines: [{label: yr + ': spent so far', sub: D.budget == null ? 'no yearly budget set' : 'of ' + rs(D.budget) + ' for the year', v: D.spent, k: 'disc-year:' + yr}]}); }
     return {title: c ? c.name : 'Unlisted', head: cl, value: rs(spent), sections: secs};
   }
-  if (kind === 'ov-cash') { // more than one Cash account: added up
-    const ch = cashInHand(X);
-    return {title: 'Cash in hand', head: 'Recorded in Wealth', value: rs(ch.v), sections: [{title: 'Cash accounts', lines: ch.accts.map(a => acctLine(a, X)), total: {label: 'Cash in hand', v: ch.v}}]};
-  }
+  if (kind === 'ov-cash') return whyCash(X);
   if (kind === 'm') { // one month: income − spent = saved, then where the money went
     const mk = arg, T2 = cycleTotals(X.byCycle[mk], X), O = cycleOutlook(T2, mk), ml = cycleLabel(mk);
     const bycat = cats.filter(c => T2.byCat[c.id]).map(c => { const v = T2.byCat[c.id], st = catStatus(c, v, mk), b = budgetOf(c, v, mk);
@@ -7627,7 +7638,8 @@ function brandOf(name) {
 const ovBadge = name => { const {col, mark} = brandOf(name); return `<span class="ovx-badge m${Math.min(5, mark.length)}" style="--kc:${col}" aria-hidden="true">${esc(mark)}</span>`; };
 // Overview sections fold to one line: label, the figure that matters, a chevron. Closed by default; which ones are
 // open is remembered on this phone (pref ovOpen), so a re-render after a sync never snaps them shut.
-const ovIsOpen = k => !!(readPref().ovOpen || {})[k];
+const OV_OPEN_FIRST = {spend: 1}; // sections that start open until you close them
+const ovIsOpen = k => { const o = readPref().ovOpen || {}; return k in o ? !!o[k] : !!OV_OPEN_FIRST[k]; };
 function ovSec(k, cls, label, val, tone, body) {
   return `<details class="ovx ovsec ${cls}" data-ov="${k}"${ovIsOpen(k) ? ' open' : ''}><summary class="ovsec-h"><span class="ovx-lbl">${label}</span><span class="ovsec-v num${tone ? ' ' + tone : ''}">${val}</span><span class="ovsec-cv" aria-hidden="true"><svg class="ic"><use href="#i-down"/></svg></span></summary><div class="ovsec-b">${body}</div></details>`;
 }
@@ -8679,7 +8691,7 @@ document.addEventListener('click', ev => {
   else if (a === 'e-invpick') { payInv = b.dataset.id; renderPay(); }
   else if (a === 'e-gocards') { closeEntry(); location.hash = '#vault'; }
 });
-document.addEventListener('toggle', ev => { const d = ev.target; if (d && d.matches && d.matches('details.ct-hist')) state.openHist[d.dataset.card] = d.open; if (d && d.matches && d.matches('details.wtree')) { state.openTree = state.openTree || {}; state.openTree[d.dataset.tree] = d.open; } if (d && d.matches && d.matches('details.ovsec')) { const o = Object.assign({}, readPref().ovOpen); if (d.open) o[d.dataset.ov] = 1; else delete o[d.dataset.ov]; writePref({ovOpen: o}); } }, true);
+document.addEventListener('toggle', ev => { const d = ev.target; if (d && d.matches && d.matches('details.ct-hist')) state.openHist[d.dataset.card] = d.open; if (d && d.matches && d.matches('details.wtree')) { state.openTree = state.openTree || {}; state.openTree[d.dataset.tree] = d.open; } if (d && d.matches && d.matches('details.ovsec')) { const o = Object.assign({}, readPref().ovOpen); if (d.open) o[d.dataset.ov] = 1; else if (OV_OPEN_FIRST[d.dataset.ov]) o[d.dataset.ov] = 0; else delete o[d.dataset.ov]; writePref({ovOpen: o}); } }, true);
 window.addEventListener('hashchange', () => {
   const lg = location.hash.match(/^#login=([a-f0-9]{20,80})$/);
   if (lg) { history.replaceState(null, '', location.pathname + '#overview'); if (!Sync.session) useLoginLink(lg[1]); setView('overview'); return; }
