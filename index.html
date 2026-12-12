@@ -1530,7 +1530,7 @@ html.kb .sheet.note.writing:not(.showmeta) .nact,.sheet.note.writing.tight:not(.
   .view.enter .hgrid>*:nth-child(2){animation-delay:.1s}.view.enter .hgrid>*:nth-child(3){animation-delay:.13s}.view.enter .hgrid>*:nth-child(4){animation-delay:.16s}
   .view.enter .hgrid>*:nth-child(5){animation-delay:.19s}.view.enter .hgrid>*:nth-child(6){animation-delay:.22s}.view.enter .hgrid>*:nth-child(7){animation-delay:.25s}
   .view.enter .hgrid>*:nth-child(8){animation-delay:.28s}.view.enter .hgrid>*:nth-child(n+9){animation-delay:.31s}
-  .view.enter .htile .hb i,.view.enter .hbar i,.view.enter .ovb-meter i,.view.enter .ccbar,.view.enter .bar .fill{transform-origin:left center;animation:grow 1s var(--ease-out) both .2s}
+  .view.enter .htile .hb i,.view.enter .bc-tr i,.view.enter .bc-ov,.view.enter .hbar i,.view.enter .ovb-meter i,.view.enter .ccbar,.view.enter .bar .fill{transform-origin:left center;animation:grow 1s var(--ease-out) both .2s}
   .nv[aria-current="page"] .nvi{animation:pop .45s var(--spring)}
 }
 @keyframes vt-out{to{opacity:0;transform:translateY(-6px)}}
@@ -1828,7 +1828,6 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
 .ovx{position:relative;isolation:isolate;overflow:hidden;border-radius:26px;padding:18px 18px 8px;border:1px solid var(--rule);box-shadow:var(--shade);
   background:radial-gradient(130% 90% at 100% 0%,color-mix(in srgb,var(--wash) 10%,transparent),transparent 62%),radial-gradient(90% 70% at 0% 100%,color-mix(in srgb,var(--wash2) 6%,transparent),transparent 60%),var(--sheet)}
 .ovx-banks{--wash:#2f8f5d;--wash2:#14b8a6}
-.ovx-left{--wash:#f59e0b;--wash2:#f97316}.ovx-left .ovx-row .eav{justify-self:center}.ovx-left .ovx-bar{margin:14px 0 4px}
 .ovx-cards{--wash:#8b5cf6;--wash2:#ec4899}.ovx-cards.tone-bad{--wash:#ef4444;--wash2:#f97316}.ovx-cards.tone-warn{--wash:#f59e0b;--wash2:#f97316}
 .ovx-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:26px}
 .ovx-lbl{font-size:calc(12px*var(--fs,1));font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
@@ -1966,8 +1965,69 @@ body[data-view="overview"] .ovnfab .nf-spark{animation:nfSpark .9s ease 1.05s bo
 .ovsec-b{padding:0 18px 8px}
 .ovsec-b>.ovx-top{margin-top:-4px}.ovsec-b>.ovx-top .ovx-total{margin-top:0;font-size:calc(26px*var(--fs,1))}
 .ovx-net .ovsec-b{padding-bottom:0}
-.ovx-spend{--wash:#6366f1;--wash2:#0ea5e9}.ovx-spend .ovsec-b{padding:2px 12px 12px}
-.ovx-spend .htile{box-shadow:none;background:var(--sheet-2)}
+/* Spending chart (budgetChartHtml, Dec 2026). One row per budget. Phones: the name and what is left on one line, the
+   bar under them across the full width. From 460px of card: name, bar and amount side by side, in fixed columns.
+   Either way every bar starts and ends in the same place, so a budget's track is always the same length (full = its
+   budget) and the even-pace marks line up into one line running down the card. */
+.bchart{--wash:#6366f1;--wash2:#0ea5e9;container-type:inline-size;padding-bottom:12px}
+.bchart .ovx-chips{margin-top:8px}
+.bc-rows{margin-top:6px}
+.bc-hd{position:relative;height:18px;margin-top:12px;font-size:calc(11.5px*var(--fs,1));font-weight:650;color:var(--ink-3);letter-spacing:.01em}
+.bc-hd .bc-bar{position:relative;display:block;height:100%}
+.bc-pl{position:absolute;bottom:1px;left:calc(var(--p)*1%);transform:translateX(calc(var(--p)*-1%));white-space:nowrap}
+.bc-hd+.bc-rows{margin-top:2px}
+.bc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n v" "b b";column-gap:10px;row-gap:7px;align-items:center;padding:8px 6px 9px;margin:0 -6px;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .2s}
+@media (hover:hover){.bc-row:hover{background:var(--fill-2)}}
+.bc-row:active{background:var(--fill-2)}
+.bc-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.bc-n{grid-area:n;display:flex;align-items:center;gap:9px;min-width:0;font-size:calc(14.5px*var(--fs,1));font-weight:600;color:var(--ink-2)}
+.bc-n .eav{width:26px;height:26px;border-radius:9px}.bc-n .eav .ic{width:15px;height:15px}
+.bc-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+.bc-nm small{margin-left:6px;font-size:calc(11.5px*var(--fs,1));font-weight:650;color:var(--pur-ink)}
+.bc-v{grid-area:v;display:flex;align-items:baseline;justify-content:flex-end;gap:6px;min-width:0;white-space:nowrap}
+.bc-v b{font-family:var(--f-display);font-weight:700;font-size:calc(15px*var(--fs,1));letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.15;color:var(--ink)}
+.bc-v b.bad{color:var(--bad-ink)}
+.bc-v small{font-size:calc(12px*var(--fs,1));font-weight:600;color:var(--ink-3);line-height:1.25}
+.bc-v small.bad{color:var(--bad-ink)}.bc-v small.warn{color:var(--warn-ink)}.bc-v small.under{color:var(--ink-2)}
+.bc-bar{grid-area:b;position:relative;display:flex;align-items:center;min-width:0;height:10px}
+.bc-tr{position:relative;flex:0 0 auto;height:10px;border-radius:99px;background:var(--fill);overflow:hidden}
+.bc-tr i{display:block;height:100%;border-radius:99px;background:var(--ink-3);transition:width .7s var(--ease)}
+.bc-tr i.good{background:linear-gradient(90deg,color-mix(in srgb,var(--good) 75%,#fff),var(--good))}
+.bc-tr i.warn{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 70%,#fff),var(--warn))}
+.bc-tr i.bad{background:linear-gradient(90deg,color-mix(in srgb,var(--bad) 75%,#fff),var(--bad))}
+.bc-tr i.pur{background:linear-gradient(90deg,color-mix(in srgb,var(--pur) 70%,#fff),var(--pur))}
+.bc-tr i.none{background:transparent}
+/* over budget: a second red piece past the end of the track, a hairline gap after it; cut with a ragged edge past BC_CAP */
+.bc-ov{position:absolute;top:0;height:10px;box-sizing:border-box;border-left:2px solid transparent;background:var(--bad) padding-box;border-radius:0 99px 99px 0;background-clip:padding-box}
+.bc-ov.cut{border-radius:0;clip-path:polygon(0 0,100% 0,calc(100% - 4px) 25%,100% 50%,calc(100% - 4px) 75%,100% 100%,0 100%)}
+.bc-pace{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);opacity:.55;z-index:1;pointer-events:none}
+.bc-disc{margin-top:6px;border-top:1px solid var(--rule);border-radius:0 0 12px 12px;padding-top:12px}
+.bc-disc .bc-pace{opacity:.4}
+.bc-out{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:6px;padding:10px 0 2px;border-top:1px solid var(--rule);font-size:calc(13px*var(--fs,1));color:var(--ink-2)}
+.bc-ol{display:inline-flex;align-items:baseline;font-weight:650;color:var(--pur-ink)}
+.bc-oi{cursor:pointer;font-weight:550;border-radius:6px}.bc-oi b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+@media (hover:hover){.bc-oi:hover{color:var(--ink)}}
+.bc-cash{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:14px;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 12%,var(--sheet-2)),var(--sheet-2) 70%);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--rule));transition:transform .2s var(--spring)}
+.bc-cash:active{transform:scale(.98)}
+.bc-cash .eav{width:30px;height:30px;border-radius:10px}.bc-cash .eav .ic{width:17px;height:17px}
+.bc-cm{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.bc-cm b{font-size:calc(14px*var(--fs,1));font-weight:650;color:var(--ink-2)}
+.bc-cm small{font-size:calc(12px*var(--fs,1));color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-cash>b{font-family:var(--f-display);font-weight:700;font-size:calc(16px*var(--fs,1));white-space:nowrap;font-variant-numeric:tabular-nums}
+@container (min-width:460px){
+  .bc-row{grid-template-columns:var(--bc-nw) minmax(0,1fr) var(--bc-vw);grid-template-areas:"n b v";column-gap:14px;align-items:stretch;padding:0 6px;min-height:46px}
+  .bchart{--bc-nw:calc(150px*var(--fs,1));--bc-vw:calc(132px*var(--fs,1))}
+  .bc-n,.bc-v{align-self:center}
+  .bc-v{flex-direction:column;align-items:flex-end;gap:1px}
+  .bc-bar{height:auto}
+  .bc-ov{top:50%;margin-top:-5px}
+  .bc-pace{top:0;bottom:0;opacity:.4}
+  .bc-disc .bc-pace{top:30%;bottom:30%}
+  .bc-disc{padding-top:6px;min-height:54px}
+  .bc-hd{display:grid;grid-template-columns:var(--bc-nw) minmax(0,1fr) var(--bc-vw);column-gap:14px;padding:0 6px;margin-left:-6px;margin-right:-6px}
+  .bc-hd .bc-bar{grid-column:2}
+}
 @media (prefers-reduced-motion:reduce){.ovsec::details-content,.ovsec-cv,.ovsec-v{transition:none!important}}
 @media (min-width:1024px){.ov-wx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 24px;align-items:start}}
 /* the net card: the answer large, the bar that shows where the bank money goes, the sum as three quiet cells */
@@ -3503,7 +3563,6 @@ function renderOverview(X) {
   const cats = state.config.categories.filter(c => c.type === 'Expense');
   const budgetTotal = cats.reduce((a, c) => a + budgetOf(c, T.byCat[c.id], key), 0);
   const OL = cycleOutlook(T, key), saved = OL.saved, rate = T.inc > 0 ? saved / T.inc : null;
-  const unknown = Object.keys(T.byCat).filter(id => !X.cm[id]).reduce((a, id) => a + T.byCat[id], 0);
 
   // The banner: a compact graphite panel. Six figures, all one size, a short label over each; colour says good or bad.
   const st = OL.st, left = budgetTotal - T.exp;
@@ -3524,34 +3583,76 @@ function renderOverview(X) {
     </div>
   </section>`;
 
-  // One tile per category, named exactly as in Setup, in Setup order.
-  const f = e.f;
-  const tile = (c, name, spent, budget, unplanned, k) => {
-    const st = c ? catStatus(c, spent, key) : (spent ? 'pur' : ''), over = st === 'bad';
-    const w = unplanned ? 100 : budget > 0 ? Math.min(spent / budget, 1) * 100 : (spent > 0 ? 100 : 0);
-    const pace = c && budget > 0 && !unplanned && !isLumpy(c) && f > 0 && f < 1 ? `<b class="pace" style="left:${(f * 100).toFixed(1)}%" title="Where you would be at an even pace"></b>` : '';
-    const note = unplanned ? 'no budget · extra spending' : !budget ? 'no budget' : over ? rs(spent - budget) + ' over ' + rs(budget)
-      : st === 'warn' ? 'running fast · of ' + rs(budget) : 'of ' + rs(budget) + ' · ' + rs(budget - spent) + ' left';
-    return `<div class="htile"${whyAttr(k)}><div class="hn">${catIco(c)}<span>${esc(name)}</span></div><div class="ha num fit">${rs(spent)}</div>
-      <div class="hb" role="img" aria-label="${esc(name)}: ${rs(spent)}${budget > 0 && !unplanned ? ' of ' + rs(budget) : ''}, ${st ? STATUS_WORD[st] : 'nothing spent'}"><i class="${st || 'none'}" style="width:${w}%"></i>${pace}</div>
-      <div class="hs ${st}">${sdot(st)}<span>${note}</span></div></div>`;
-  };
-  const ch = cashInHand(X);
-  const cashTile = ch.any ? `<div class="htile cashtile"${whyAttr(ch.accts.length === 1 ? 'w-acct:' + ch.accts[0].id : 'ov-cash')}><div class="hn"><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span><span>Cash in hand</span></div><div class="ha num fit">${rs(ch.v)}</div>
-      <div class="hs">${ch.accts.length === 1 ? balNote(X.latest[ch.accts[0].id]) : 'recorded ' + fmtDM(ch.date) + ' in Wealth'}</div></div>` : '';
-  const tiles = cashTile + cats.map(c => { const spent = T.byCat[c.id] || 0, budget = budgetOf(c, spent, key); return (budget > 0 || spent) ? tile(c, c.name, spent, budget, !!c.unplanned, 'ov-cat:' + c.id) : ''; }).join('')
-    + (unknown ? tile(null, 'Unlisted', unknown, 0, false, 'ov-unl') : '') + discTileHtml(X);
+  // Spending (Dec 2026, owner): one card of bars, one per budget, instead of a tile each (budgetChartHtml).
+  const chart = budgetChartHtml(X, T, key);
 
   const inst = coarse.matches && !isInstalled() && !readPref().instHide ? `<div class="inst"><span class="mt-ic"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg></span><span class="it"><b>Install the app</b><span>Full screen, with a clean keyboard and no web address above it.</span></span><button class="btn sm primary" type="button" data-act="install-go">Install</button><button class="ix" type="button" data-act="inst-x" aria-label="Not now"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>` : '';
-  // Spending by category, folded like the sections under it; the closed line says how many are over or running fast.
-  const stc = cats.map(c => { const sp = T.byCat[c.id] || 0; return (budgetOf(c, sp, key) > 0 || sp) ? catStatus(c, sp, key) : null; }).filter(x => x != null);
-  const nOver = stc.filter(x => x === 'bad').length, nFast = stc.filter(x => x === 'warn').length;
-  const spendMeta = nOver ? [nOver + ' over', 'bad'] : nFast ? [nFast + ' running fast', 'warn'] : [stc.length + (stc.length === 1 ? ' category' : ' categories'), ''];
-  const spend = tiles ? ovSec('spend', 'ovx-spend', 'Spending', spendMeta[0], 'meta' + (spendMeta[1] ? ' ' + spendMeta[1] : ''), `<div class="hgrid">${tiles}</div>`) : '';
-  paint($('#v-overview'), `${inst}${kpis}${wealthLinkHtml(X)}${tiles ? '' : '<div class="card empty">No entries in ' + cycleLabel(key) + ' yet.</div>'}
-    ${(() => { const nt = netStripHtml(X), ls = leftStripHtml(X), cs = cardStripHtml(X), bs = bankStripHtml(X); return spend || nt || ls || cs || bs ? `<div class="wx ov-wx">${spend}${nt}${ls}${cs}${bs}</div>` : ''; })()}`);
+  paint($('#v-overview'), `${inst}${kpis}${wealthLinkHtml(X)}${chart ? '' : '<div class="card empty">No entries in ' + cycleLabel(key) + ' yet.</div>'}
+    ${(() => { const nt = netStripHtml(X), cs = cardStripHtml(X), bs = bankStripHtml(X); return chart || nt || cs || bs ? `<div class="wx ov-wx">${chart}${nt}${cs}${bs}</div>` : ''; })()}`);
   maskMoney($('#v-overview')); fitNums($('#v-overview'));
   if ($('#v-overview').classList.contains('enter')) wcCount($('#v-overview'));
+}
+
+/* Overview spending chart (Dec 2026, owner: "one card with bar charts … which budget has overshot, which is
+   underutilized … bars normalized to show how much used and how much left"). One bar per budgeted category, all the
+   same length (full = that month's budget), filled = used. A budget gone over fills red and runs on past the end in a
+   second red piece (up to BC_CAP of the budget; further is cut with a ragged edge). One even-pace line runs down
+   through every bar (Fixed and Sinking bills are paid in one go, so they never count as running fast). Most used
+   first. Discretionary is the last bar, against its yearly budget, "this year". Spending with no budget and Unlisted
+   share one purple line; Cash in hand is a small tile under the chart. Every row opens the usual breakdown. */
+const BC_CAP = 1.5;
+function budgetChart(X, T, key) {
+  const cats = state.config.categories.filter(c => c.type === 'Expense'), e = elapsed(key);
+  const closed = key < cycleKeyOf(todayStr()), rows = [], out = [];
+  cats.forEach(c => {
+    const sp = T.byCat[c.id] || 0, b = c.unplanned ? 0 : budgetOf(c, sp, key);
+    if (b > 0) { const r = sp / b, st = catStatus(c, sp, key); rows.push({c, sp, b, r, st, left: b - sp, under: closed && st === 'good' && r < 0.5, k: 'ov-cat:' + c.id}); }
+    else if (sp > 0.5) out.push({name: c.name, v: sp, k: 'ov-cat:' + c.id});
+  });
+  const unknown = Object.keys(T.byCat).filter(id => !X.cm[id]).reduce((a, id) => a + T.byCat[id], 0);
+  if (unknown > 0.5) out.push({name: 'Unlisted', v: unknown, k: 'ov-unl'});
+  rows.sort((a, b) => b.r - a.r || b.sp - a.sp);
+  let disc = null;
+  if (discIds().length) { const D = discYear(X, todayStr().slice(0, 4));
+    if (D.budget != null || D.n) disc = {D, st: discSt(D), r: D.budget > 0 ? D.spent / D.budget : null, f: yearFrac(D.year)}; }
+  const top = rows.concat(disc && disc.r != null ? [disc] : []).reduce((m, x) => Math.max(m, x.r), 0);
+  const count = st => rows.filter(x => x.st === st).length;
+  return {rows, out, disc, f: e.f, scale: top > 1 ? Math.min(BC_CAP, top) : 1,
+    n: {bad: count('bad'), warn: count('warn'), good: count('good'), under: rows.filter(x => x.under).length}};
+}
+function budgetChartHtml(X, T, key) {
+  const M = budgetChart(X, T, key), ch = cashInHand(X);
+  if (!M.rows.length && !M.out.length && !M.disc && !ch.any) return '';
+  const tw = 100 / M.scale, f = M.f, paceOn = f > 0 && f < 1;
+  const p = n => (+n).toFixed(2) + '%';
+  // One bar: the budget track (always tw% wide), the used part inside it, and any overspend past its end.
+  const bar = (r, st, lbl, pace) => {
+    const used = r == null ? 100 : Math.min(r, 1) * 100, over = r != null && r > 1 ? Math.min(r, M.scale) - 1 : 0, cut = r != null && r > M.scale;
+    return `<span class="bc-bar" role="img" aria-label="${esc(lbl)}"><span class="bc-tr" style="width:${p(tw)}"><i class="${st || 'none'}" style="width:${p(used)}"></i></span>`
+      + (over > 0 ? `<i class="bc-ov${cut ? ' cut' : ''}" style="left:${p(tw)};width:${p(over * tw)}"></i>` : '')
+      + (pace != null ? `<b class="bc-pace" style="left:${p(pace * tw)}" aria-hidden="true"></b>` : '') + '</span>';
+  };
+  // What is left (or over), then the one word that matters: running fast, underused, else how much is used.
+  const word = (st, r, under) => (st === 'bad' ? 'over · ' : 'left · ') + (st === 'warn' ? 'running fast' : under ? 'underused' : pct(r));
+  const val = (amt, st, r, under) => `<span class="bc-v"><b class="num${st === 'bad' ? ' bad' : ''}">${rs(amt)}</b><small class="${st === 'bad' || st === 'warn' ? st : under ? 'under' : ''}">${word(st, r, under)}</small></span>`;
+  const row = x => `<div class="bc-row"${whyAttr(x.k)}><span class="bc-n">${catIco(x.c)}<span class="bc-nm">${esc(x.c.name)}</span></span>`
+    + bar(x.r, x.st, `${x.c.name}: ${rs(x.sp)} of ${rs(x.b)}, ${pct(x.r)} used, ${x.st === 'bad' ? rs(-x.left) + ' over' : rs(x.left) + ' left'}, ${x.under ? 'underused' : STATUS_WORD[x.st]}`, paceOn ? f : null)
+    + val(Math.abs(x.left), x.st, x.r, x.under) + '</div>';
+  const head = M.rows.length && paceOn ? `<div class="bc-hd" aria-hidden="true"><span class="bc-bar"><span class="bc-pl" style="--p:${(f * tw).toFixed(2)}">Even pace · day ${elapsed(key).day}</span></span></div>` : '';
+  const rows = M.rows.length ? `<div class="bc-rows${paceOn ? ' paced' : ''}">${M.rows.map(row).join('')}</div>` : '';
+  let disc = '';
+  if (M.disc) { const {D, st, r} = M.disc, left = D.left;
+    disc = `<div class="bc-row bc-disc"${whyAttr('disc-year')}><span class="bc-n"><span class="eav pur" aria-hidden="true"><svg class="ic"><use href="#c-spark"/></svg></span><span class="bc-nm">Discretionary<small>this year</small></span></span>`
+      + bar(r, st || 'pur', `Discretionary ${D.year}: ${rs(D.spent)}${D.budget != null ? ' of ' + rs(D.budget) + ' for the year' : ', no yearly budget yet'}`, D.budget > 0 && M.disc.f > 0 && M.disc.f < 1 ? M.disc.f : null)
+      + (D.budget == null ? `<span class="bc-v"><b class="num">${rs(D.spent)}</b><small>spent · no yearly budget</small></span>` : val(Math.abs(left), st, r, false)) + '</div>'; }
+  const outLine = M.out.length ? `<div class="bc-out"><span class="bc-ol">${sdot('pur')}No budget</span>${M.out.map(o => `<span class="bc-oi"${whyAttr(o.k)}>${esc(o.name)} <b class="num">${rs(o.v)}</b></span>`).join('')}</div>` : '';
+  const cash = ch.any ? `<div class="bc-cash"${whyAttr(ch.accts.length === 1 ? 'w-acct:' + ch.accts[0].id : 'ov-cash')}><span class="eav cash" aria-hidden="true"><svg class="ic"><use href="#c-cash"/></svg></span><span class="bc-cm"><b>Cash in hand</b><small>${ch.accts.length === 1 ? balNote(X.latest[ch.accts[0].id]) : 'recorded ' + fmtDM(ch.date) + ' in Wealth'}</small></span><b class="num">${rs(ch.v)}</b></div>` : '';
+  const chip = (n, st, w) => n ? `<span class="ovx-chip ${st}">${sdot(st)}<b>${n}</b> ${w}</span>` : '';
+  const chips = M.rows.length ? `<div class="ovx-chips">${chip(M.n.bad, 'bad', 'over')}${chip(M.n.warn, 'warn', 'running fast')}${chip(M.n.good, 'good', 'on track')}${M.n.under ? `<span class="ovx-chip"><b>${M.n.under}</b> underused</span>` : ''}</div>` : '';
+  const sum = [M.n.bad && M.n.bad + ' over', M.n.warn && M.n.warn + ' running fast', M.n.good && M.n.good + ' on track'].filter(Boolean).join(', ');
+  return `<section class="ovx bchart" aria-label="Spending in ${esc(cycleLabel(key))}${sum ? ': ' + sum : ''}">
+    <div class="ovx-top"><span class="ovx-lbl">Spending</span><span class="ovx-tag">${esc(cycleLabel(key))}</span></div>
+    ${chips}${head}${rows}${disc}${outLine}${cash}</section>`;
 }
 
 /* The way into Wealth from Overview (Wealth left the bottom bar for the Vault, Nov 2026). It sits right under the
@@ -6136,16 +6237,6 @@ function discSt(D, today) {
   const f = yearFrac(D.year, today);
   return f < 1 && D.spent > D.budget * Math.min(1, f + 0.05) + 0.5 ? 'warn' : 'good';
 }
-// Overview: one tile for this year's Discretionary (its categories no longer show in the month's tiles).
-function discTileHtml(X) {
-  if (!discIds().length) return '';
-  const D = discYear(X, todayStr().slice(0, 4)); if (D.budget == null && !D.n) return '';
-  const st = discSt(D), f = yearFrac(D.year), w = D.budget > 0 ? Math.min(D.spent / D.budget, 1) * 100 : (D.spent > 0 ? 100 : 0);
-  const note = D.budget == null ? 'no yearly budget yet' : st === 'bad' ? rs(D.spent - D.budget) + ' over ' + rs(D.budget) : rs(D.left) + ' left of ' + rs(D.budget);
-  return `<div class="htile"${whyAttr('disc-year')}><div class="hn"><span class="eav pur" aria-hidden="true"><svg class="ic"><use href="#c-spark"/></svg></span><span>Discretionary ${D.year}</span></div><div class="ha num fit">${rs(D.spent)}</div>
-    <div class="hb" role="img" aria-label="Discretionary ${D.year}: ${rs(D.spent)}${D.budget != null ? ' of ' + rs(D.budget) : ''}"><i class="${st || 'pur'}" style="width:${w}%"></i>${D.budget > 0 && f > 0 && f < 1 ? `<b class="pace" style="left:${(f * 100).toFixed(1)}%" title="Where you would be at an even pace through the year"></b>` : ''}</div>
-    <div class="hs ${st}">${sdot(st)}<span>${esc(note)} · this year</span></div></div>`;
-}
 // The Discretionary tab's top card: one year's budget, spent so far and left. The one place to set the yearly amount.
 function discYearHtml(X) {
   const now = todayStr().slice(0, 4), ids = discIds();
@@ -7575,26 +7666,6 @@ function netStripHtml(X) {
       <div class="ovx-cell"${whyAttr(hasCards ? 'c-owed' : '')}><span><i style="--kc:#f43f5e"></i>Card bills</span><b class="num">${sign(N.cards)}</b></div>
       <div class="ovx-cell"${whyAttr('w-left')}><span><i style="--kc:#f59e0b"></i>Budget left</span><b class="num">${sign(N.left)}</b></div>
     </div>`);
-}
-// Overview "Still to spend": what each budgeted category has left this month. Same surface, type and rows as the
-// neighbouring cards; the total and every row open the usual breakdown (w-left, then each category).
-function leftStripHtml(X) {
-  const bl = budgetLeft(X); if (!bl.rows.length) return '';
-  const rows0 = bl.rows.slice().sort((a, b) => b.left - a.left || b.b - a.b), over = rows0.filter(r => r.sp > r.b + 0.5).length;
-  const cols = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', '#8b5cf6', '#14b8a6'];
-  const segs = rows0.filter(r => r.left > 0.5), tone = bl.left > 0.5 ? '' : ' none';
-  const rows = rows0.map((r, i) => {
-    const k = 'ov-cat:' + r.c.id + '@' + bl.key, st = r.sp > r.b + 0.5 ? 'over, so nothing left' : r.sp > r.b * 0.85 ? 'nearly used' : '';
-    return `<div class="ovx-row" style="--i:${i}"${whyAttr(k)}>${catIco(r.c)}
-      <span class="ovx-m"><b>${esc(r.c.name)}</b><small><span class="ovx-d">${esc('of ' + rs(r.b) + ' · spent ' + rs(r.sp))}</span></small></span>
-      <span class="ovx-v"><b class="num">${rs(r.left)}</b><small>${esc(st || (bl.left > 0 ? wxPctTxt(r.left, bl.left) : ''))}</small></span></div>`;
-  });
-  const bar = segs.length ? `<div class="ovx-bar" role="img" aria-label="${esc(segs.map(r => r.c.name + ' ' + rs(r.left)).join(', '))}">${segs.map((r, i) => `<i style="--kc:${cols[i % cols.length]};flex:${r.left};--i:${i}"></i>`).join('')}</div>` : '';
-  return ovSec('left', 'ovx-left' + tone, 'Still to spend', rs(bl.left), '', `
-    <div class="ovx-top"><div class="ovx-total"${whyAttr('w-left')} data-count="${r2(bl.left)}">${rs(bl.left)}</div><span class="ovx-tag">${esc(cycleLabel(bl.key))}</span></div>
-    <div class="ovx-chips"><span class="ovx-meta">of ${rs(bl.budget)} budgeted · ${rs(bl.budget - bl.left)} used${over ? ' · ' + over + ' over' : ''}</span></div>
-    ${bar}
-    <div class="ovx-list">${ovxRows(rows, 'ov:left-more', 'category')}</div>`);
 }
 function bankStripHtml(X) {
   const list = ovBanks(X).map(b => b.a);

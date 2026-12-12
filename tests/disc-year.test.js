@@ -136,5 +136,5 @@ test('one place to set it: the Discretionary tab\'s yearly card; a past year is 
   assert.match(save, /y < todayStr\(\)\.slice\(0, 4\)\) return; \/\/ a past year keeps its budget/);
   assert.match(save, /cfg\.discHist = discHistNext\(cfg\.discHist, y, v\)/);
   assert.match(X.fn(SRC, 'dataCheck'), /disc: discIds\(\)\.length && discBudget\(today\.slice\(0, 4\), cfg\) == null/);
-  assert.match(X.fn(SRC, 'renderOverview'), /discTileHtml\(X\)/, 'Overview shows the year\'s Discretionary in one tile');
+  assert.match(X.fn(SRC, 'budgetChart'), /discYear\(X, todayStr\(\)\.slice\(0, 4\)\)/, 'Overview shows the year\'s Discretionary as one bar');
 });
