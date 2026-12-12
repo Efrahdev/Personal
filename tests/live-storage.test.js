@@ -179,3 +179,22 @@ test('on /budget/ nothing names the test copy: the set-up step is the live one, 
   assert.equal(man.start_url, was.start_url); assert.equal(man.scope, was.scope);
   assert.match(X.read('contacts/index.html'), /--accent:#1f7a4d/);
 });
+
+/* 12 Dec 2026: the live address keeps its own name, icon and blue look; New Budget stays green. */
+test('live (/budget/) gets Budget Tracker, the old icons and the blue look; New Budget keeps its own', () => {
+  const v1 = JSON.parse(X.read('manifest-v1.webmanifest')), was = JSON.parse(OLD('manifest.webmanifest')), nb = JSON.parse(X.read('manifest.webmanifest'));
+  assert.equal(v1.name, was.name); assert.equal(v1.short_name, was.short_name);
+  assert.equal(v1.id, nb.id); assert.equal(v1.start_url, was.start_url); assert.equal(v1.scope, was.scope);
+  for (const i of v1.icons) assert.match(i.src, /^icons\/v1\//);
+  for (const f of ['icon-192', 'icon-512', 'maskable-512', 'apple-touch-icon'])
+    assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', 'icons/v1/' + f + '.png')).length > 1000, f);
+  assert.match(SRC, /var v1 = NB\.live/);
+  assert.match(SRC, /v1 \? 'manifest-v1\.webmanifest' : 'manifest\.webmanifest'/);
+  assert.doesNotMatch(SRC, /<link rel="manifest"/);
+  assert.match(SRC, /html\.v1\{--accent:#2563eb;/);
+  assert.match(SRC, /html\.v1\[data-theme="dark"\]\{--accent:#7aa2ff;/);
+  assert.match(SRC, /<span class="lw-v1">Budget <b>Tracker<\/b><\/span>/);
+  assert.match(X.read('contacts/index.html'), /if \(NB\.live\) document\.documentElement\.classList\.add\('v1'\)/);
+  assert.match(X.read('contacts/index.html'), /html\.v1\{--accent:#2563eb;/);
+  assert.match(X.read('sw.js'), /'\.\/manifest-v1\.webmanifest'/);
+});

@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>New Budget</title>
 <meta name="description" content="Household budget, credit cards and net worth, synced to Google Sheets.">
-<link rel="manifest" href="manifest.webmanifest">
 <script>
 function nbNames(path) {
   /* Step 0 (Dec 2026). The live app (efrahdev.github.io/budget/) and its test copy (efrahdev.github.io/new-budget/)
@@ -30,6 +29,7 @@ function nbNames(path) {
   };
 }
 var NB = nbNames(location.pathname);
+var APP_NAME = NB.live ? 'Budget Tracker' : 'New Budget', APP_SHORT = NB.live ? 'Budget' : 'New Budget'; // 12 Dec 2026: live keeps its own name
 function nbMark(doc, title) {
   /* Step 0 (Dec 2026), renamed 11 Dec 2026: on New Budget (the parallel copy) every screen shows the New Budget name,
      in the tab title and the home-screen name. No ribbon: the green theme and the name tell it apart from the live app.
@@ -50,8 +50,18 @@ if (!NB.live) nbMark(document, 'New Budget');
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="New Budget">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="icon" href="icons/icon-192.png" sizes="192x192">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>
+/* 12 Dec 2026: the live app (/budget/) keeps its own name, icon and blue look ("v1"); New Budget (/new-budget/) is green.
+   Same code in both repos: the address decides. The manifest is chosen here too, so each installed app keeps its own
+   name and icon (the app id is the same "./" in both manifests, so installed phones update in place). */
+(function () {
+  var v1 = NB.live, h = document.head, d = document.documentElement, ic = v1 ? 'icons/v1/' : 'icons/';
+  if (v1) { d.classList.add('v1'); document.title = 'Budget Tracker'; var m = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (m) m.setAttribute('content', 'Budget'); }
+  [['manifest', v1 ? 'manifest-v1.webmanifest' : 'manifest.webmanifest'], ['icon', ic + 'icon-192.png', '192x192'], ['apple-touch-icon', ic + 'apple-touch-icon.png']].forEach(function (l) {
+    var e = document.createElement('link'); e.rel = l[0]; e.href = l[1]; if (l[2]) e.setAttribute('sizes', l[2]); h.appendChild(e);
+  });
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,700..800&family=Inter:opsz,wght@14..32,400..800&display=swap">
@@ -155,6 +165,16 @@ if (!NB.live) nbMark(document, 'New Budget');
   --aura-1:rgba(29,110,69,.20); --aura-2:rgba(22,140,90,.12); --aura-3:rgba(20,184,166,.08);
   --chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d96a8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --card-a:#0e3a26; --card-b:#062014; --card-ink:#ecf6f0;}
+/* The live app (/budget/, class v1 on <html>) keeps its original blue look; New Budget is green (12 Dec 2026). */
+html.v1{--accent:#2563eb;--accent-soft:rgba(37,99,235,.10);--accent-line:rgba(37,99,235,.35);--margin:#2563eb;--btn-a:#3b76ff;--btn-b:#1f54e0;--viz-wash:rgba(37,99,235,.10);--ovb-wash:rgba(37,99,235,.07);--hero-a:#0a1a4a;--hero-b:#1c3da8;--hero-c:#2563eb;--hero-glow-1:rgba(56,189,248,.38);--aura-1:rgba(37,99,235,.11);--aura-2:rgba(14,165,233,.10);--card-a:#0a1a4a;--card-b:#1c3da8;--fab-grad:radial-gradient(120% 90% at 30% 12%,rgba(255,255,255,.32),rgba(255,255,255,0) 55%),linear-gradient(155deg,color-mix(in srgb,var(--btn-a) 80%,#9cc0ff),var(--btn-b))}
+@media (prefers-color-scheme: dark){html.v1:not([data-theme="light"]){--accent:#7aa2ff;--accent-ink:#05112b;--accent-soft:rgba(122,162,255,.15);--accent-line:rgba(122,162,255,.45);--margin:#7aa2ff;--btn-a:#4a7fff;--btn-b:#2a58e6;--viz-wash:rgba(122,162,255,.16);--hero-a:#081233;--hero-b:#16348f;--hero-c:#2a5ff0;--hero-glow-1:rgba(56,189,248,.28);--aura-1:rgba(42,95,240,.20);--aura-2:rgba(14,165,233,.12);--card-a:#122a6e;--card-b:#0b1a45;--card-ink:#eef3ff;}}
+html.v1[data-theme="dark"]{--accent:#7aa2ff;--accent-ink:#05112b;--accent-soft:rgba(122,162,255,.15);--accent-line:rgba(122,162,255,.45);--margin:#7aa2ff;--btn-a:#4a7fff;--btn-b:#2a58e6;--viz-wash:rgba(122,162,255,.16);--hero-a:#081233;--hero-b:#16348f;--hero-c:#2a5ff0;--hero-glow-1:rgba(56,189,248,.28);--aura-1:rgba(42,95,240,.20);--aura-2:rgba(14,165,233,.12);--card-a:#122a6e;--card-b:#0b1a45;--card-ink:#eef3ff;}
+html.v1 .logo-mark{filter:drop-shadow(0 4px 10px rgba(37,99,235,.35))}
+html.v1 .prog i{background:linear-gradient(90deg,var(--accent),#38bdf8)}
+html.v1 .hbar .pace{box-shadow:0 0 0 2px rgba(10,26,74,.45)}
+html.v1 .wc{--ca:#2d3a8c;--cb:#5160c9}
+html.v1 .ovx-banks{--wash:#3b82f6}
+.lm-v1,.lw-v1{display:none}html.v1 .lm-v1,html.v1 .lw-v1{display:inline}html.v1 .lm-new,html.v1 .lw-new{display:none}
 /* Day/night flip: colours glide instead of jumping. */
 html.theming,html.theming *{transition:background-color .4s ease,color .4s ease,border-color .4s ease,fill .4s ease,stroke .4s ease!important}
 
@@ -2196,7 +2216,7 @@ body[data-view="contacts"] main{padding:0}
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <defs><linearGradient id="lgMark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#228054"/><stop offset="1" stop-color="#093421"/></linearGradient></defs>
+  <defs><linearGradient id="lgMark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#228054"/><stop offset="1" stop-color="#093421"/></linearGradient><linearGradient id="lgMarkV1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b8fff"/><stop offset="1" stop-color="#1a3cad"/></linearGradient></defs>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v10.5a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V9"/></symbol>
   <symbol id="i-entries" viewBox="0 0 24 24"><path d="M5.5 3.5h13v17.5l-2.6-1.6-2.6 1.6-2.3-1.6-2.3 1.6-2.6-1.6-.6.4z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></symbol>
   <symbol id="i-wealth" viewBox="0 0 24 24"><path d="M20.5 13A8.5 8.5 0 1 1 11 3.5V13z"/><path d="M14.5 3.7a8.5 8.5 0 0 1 5.8 5.8h-5.8z"/></symbol>
@@ -2262,7 +2282,7 @@ body[data-view="contacts"] main{padding:0}
 <div class="shell" id="shell">
 <header class="topbar" id="topbar">
   <div class="tb-in">
-    <a class="logo" href="#overview" aria-label="New Budget, go to Overview"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9.5" fill="url(#lgMark)"/><path d="M16 11.2C14.2 11.4 10.6 10.2 9.6 6.6C12.8 6.4 15.6 8 16 11.2Z" fill="#fff"/><path d="M16 9.6C16.2 6.4 18.8 3.9 22.6 4C22.4 7.6 19.6 9.8 16 9.6Z" fill="#fff"/><rect x="15.05" y="8.6" width="1.9" height="5" rx=".95" fill="#fff"/><circle cx="16" cy="20.4" r="7.3" fill="#fff"/><circle cx="16" cy="20.4" r="4.5" fill="none" stroke="#186440" stroke-width="1"/></svg><span class="logo-word">New <b>Budget</b></span></a>
+    <a class="logo" href="#overview" aria-label="Budget app, go to Overview"><svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><g class="lm-new"><rect width="32" height="32" rx="9.5" fill="url(#lgMark)"/><path d="M16 11.2C14.2 11.4 10.6 10.2 9.6 6.6C12.8 6.4 15.6 8 16 11.2Z" fill="#fff"/><path d="M16 9.6C16.2 6.4 18.8 3.9 22.6 4C22.4 7.6 19.6 9.8 16 9.6Z" fill="#fff"/><rect x="15.05" y="8.6" width="1.9" height="5" rx=".95" fill="#fff"/><circle cx="16" cy="20.4" r="7.3" fill="#fff"/><circle cx="16" cy="20.4" r="4.5" fill="none" stroke="#186440" stroke-width="1"/></g><g class="lm-v1"><rect width="32" height="32" rx="9.5" fill="url(#lgMarkV1)"/><path d="M8.5 21.5l5-5 3.5 3 6.5-7.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23.5" cy="12" r="1.9" fill="#fff"/></g></svg><span class="logo-word"><span class="lw-new">New <b>Budget</b></span><span class="lw-v1">Budget <b>Tracker</b></span></span></a>
     <div class="cyc" id="cycBar">
       <button class="cyc-arrow" id="cycPrev" data-act="cyc-prev" type="button" aria-label="Previous cycle"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
       <label class="cyc-pick"><span class="cyc-lbl"><span id="cycLabel"></span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></span><select id="cycPick" aria-label="Choose cycle"></select><span class="cyc-sub"><span id="cycRange"></span><span class="cyc-sep"> · </span><span id="cycDay"></span></span></label>
@@ -2727,7 +2747,7 @@ function writeErr(e) {
   const c = e && e.code;
   if (c === 'bad_key') return 'The sheet refused this access key. Check it in the Apps Script, then connect again.';
   if (c === 'no_key_set') return 'Set APP_KEY in the Apps Script project (Project Settings → Script properties).';
-  if (c === 'bad_reply') return "That link didn't answer like the New Budget script. Use the Web app URL ending in /exec, deployed with access for Anyone.";
+  if (c === 'bad_reply') return "That link didn't answer like the " + APP_NAME + " script. Use the Web app URL ending in /exec, deployed with access for Anyone.";
   return "Couldn't reach the sheet. Check the internet connection and the link, then try again.";
 }
 
@@ -5501,9 +5521,9 @@ function installHtml() {
   if (isInstalled()) return '';
   return `<section class="card"><div class="sec-h"><h2>Use it as an app</h2></div>
     <div style="padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px">
-      <p style="margin:0">Opened from its own home-screen icon, New Budget runs full screen: no web address above the keyboard, more room to type.</p>
+      <p style="margin:0">Opened from its own home-screen icon, ${APP_NAME} runs full screen: no web address above the keyboard, more room to type.</p>
       ${installEvt ? '<div><button class="btn primary" type="button" data-act="install">Install as app</button></div>'
-        : '<p class="hint" style="margin:0">In Chrome, tap <b>⋮</b> (top right) → <b>Add to home screen</b> → <b>Install</b>. Then open <b>New Budget</b> from your home screen.</p>'}
+        : '<p class="hint" style="margin:0">In Chrome, tap <b>⋮</b> (top right) → <b>Add to home screen</b> → <b>Install</b>. Then open <b>' + APP_SHORT + '</b> from your home screen.</p>'}
     </div></section>`;
 }
 document.addEventListener('click', async ev => {
@@ -8363,7 +8383,7 @@ function checkImport(text) {
     if (Array.isArray(d.bases)) pendingImport.bases = d.bases.filter(b => b && typeof b === 'object' && b.id && b.card && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') && isFinite(+b.owed)); // card baselines
     sum.textContent = `This backup has ${d.config.categories.length} categories, ${d.config.accounts.length} accounts, ${(d.config.cards || []).length} credit cards, ${n} entries and ${Object.keys(balances).length} balance snapshots${d.exported ? ', exported ' + new Date(d.exported).toLocaleDateString('en-IN') : ''}.`;
     sum.hidden = false; go.disabled = false;
-  } catch (e) { err.textContent = "That isn't a New Budget backup. Check you copied all of the text."; err.hidden = false; }
+  } catch (e) { err.textContent = "That isn't a " + APP_NAME + " backup. Check you copied all of the text."; err.hidden = false; }
 }
 
 /* ---------- defaults ---------- */
@@ -9881,7 +9901,7 @@ document.addEventListener('click', async ev => {
     Sync.outbox.push({t: 'elinkdel', id: b.dataset.id}); saveCache(); toast('Switching the link off…'); flush();
   } else {
     const link = b.dataset.link;
-    if (navigator.share) { try { await navigator.share({title: 'New Budget', text: 'Add entries to our budget tracker:', url: link}); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    if (navigator.share) { try { await navigator.share({title: APP_NAME, text: 'Add entries to our budget tracker:', url: link}); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(link); toast('Link copied. Send it only to that person.'); } catch (e) { prompt('Copy this link', link); }
   }
 });

@@ -317,3 +317,10 @@ After Phase 3 the owner asked for three changes and a check; then all of new-bud
 10. Every other phone: open the app online once.
 
 **Rollback:** in `Efrahdev/budget`, revert to `afdaf22` and paste its `Code.gs` with a new version. The old script ignores the `CardBaselines` tab, `discHist` and `CFG_REV`, and the old app reads what the new one saved on the phone; let waiting changes (and Vault changes) sync first. Redeem entries stay in the sheet and still move the bank in the old app.
+
+## Two looks, one code (12 Dec 2026)
+The owner asked for the live app to keep its old name, icon and blue colours, while New Budget stays green. Both repos keep identical files; the address decides.
+- At `/budget/` (`NB.live`), an early head script adds class `v1` to `<html>`, sets the title "Budget Tracker" and the home-screen title "Budget", and adds `manifest-v1.webmanifest` (name "Budget Tracker", short name "Budget", the original icons in `icons/v1/`) and the `icons/v1/` tab and touch icons. Anywhere else it adds `manifest.webmanifest` and `icons/`. Both manifests keep id `./`, so installed phones update in place.
+- `html.v1{…}` blocks right after the colour blocks (and in `contacts/index.html`) put back the original blue values of the accent, buttons, hero, card and aura colours in light and dark, plus the logo shadow, progress bar, FAB, pace marker, wallet card and bank wash. The top-bar logo holds both marks (`lm-new`/`lm-v1`) and both words (`lw-new`/`lw-v1`); CSS shows one.
+- `APP_NAME` / `APP_SHORT` give the name used in messages. Notes' Mermaid diagrams stay green on both (minor).
+- `sw.js` caches the v1 manifest and icons too; `CACHE` 120.

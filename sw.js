@@ -24,12 +24,13 @@ function nbNames(path) {
 }
 const NB = nbNames(self.location.pathname); // live names only for /budget/sw.js
 // Bump the number on every release.
-const CACHE = NB.appCache + 119;
+const CACHE = NB.appCache + 120;
 // The Reader's pinned third-party files (pdf.js, marked) live in their own cache. Their paths carry the version, so
 // they never change: fetched once, on first use, and kept across budget app updates (which replace CACHE).
 const VENDOR = NB.vendorCache;
 // Only the budget app is fetched up front. The Reader (reader/) is fetched the first time it is opened.
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
+  './manifest-v1.webmanifest', './icons/v1/icon-192.png', './icons/v1/icon-512.png', './icons/v1/maskable-512.png', './icons/v1/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
