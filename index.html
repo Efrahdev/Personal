@@ -1763,6 +1763,37 @@ html.tb-hide:not(.kb) .topbar{transform:translateY(-100%)}
   border:1px solid color-mix(in srgb,#10b981 30%,var(--rule));background:linear-gradient(135deg,color-mix(in srgb,#10b981 13%,var(--sheet)),var(--sheet) 70%);box-shadow:var(--shade);transition:transform .25s var(--spring)}
 .wx-record:active{transform:scale(.985)}
 .wx-record .wx-ic{color:#fff;background:linear-gradient(150deg,#34d399,#059669);box-shadow:0 8px 18px -8px rgba(5,150,105,.7)}
+/* credit cards shortcut: opens Card bills. Tinted by the next bill's urgency: green nothing due, rose a bill waiting, amber within 5 days, red overdue */
+.wx-cc{--kc:#e11d48;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"ic m bd ch" "pay pay pay pay";align-items:center;column-gap:12px;row-gap:12px;padding:14px 14px 15px;border-radius:22px;
+  color:var(--ink);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;border:1px solid color-mix(in srgb,var(--kc) 26%,var(--rule));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--kc) 11%,var(--sheet)),var(--sheet) 72%);box-shadow:var(--shade);transition:transform .25s var(--spring),box-shadow .25s,border-color .25s}
+.wx-cc:hover{box-shadow:var(--shade-2);border-color:color-mix(in srgb,var(--kc) 40%,var(--rule))}.wx-cc:active{transform:scale(.985)}
+.wx-cc:focus-visible{outline:2px solid var(--kc);outline-offset:3px}
+.wx-cc.t-good{--kc:var(--good)}.wx-cc.t-warn{--kc:var(--warn)}.wx-cc.t-bad{--kc:var(--bad)}
+.wx-cc .wx-ic{grid-area:ic;color:#fff;background:linear-gradient(150deg,color-mix(in srgb,var(--kc) 72%,#fff),var(--kc));box-shadow:0 8px 18px -8px color-mix(in srgb,var(--kc) 75%,transparent)}
+.wx-cc .wx-m{grid-area:m;display:flex;flex-direction:column;gap:1px;min-width:0}
+.wx-cc-l{font-size:calc(13px*var(--fs,1));font-weight:650;color:var(--ink-3);letter-spacing:.01em}
+.wx-cc .wx-m b{font-family:var(--f-display);font-size:calc(22px*var(--fs,1));font-weight:750;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wx-cc-bd{grid-area:bd;display:flex;align-items:center;padding-left:6px}
+.wx-cc-bd .ovx-badge{width:28px;height:28px;border-radius:9px;margin-left:-7px;font-size:min(calc(9.5px*var(--fs,1)),10.5px);letter-spacing:-.03em;box-shadow:0 0 0 2px var(--sheet),inset 0 0 0 1px color-mix(in srgb,var(--kc) 24%,transparent)}
+.wx-cc-bd .wx-cc-more{--kc:var(--ink-3);font-size:min(calc(11px*var(--fs,1)),12px)}
+.wx-cc .wx-chev{grid-area:ch}
+.wx-cc-pay{grid-area:pay;display:flex;align-items:center;gap:8px;min-width:0;font-size:calc(14px*var(--fs,1));font-weight:600}
+.wx-cc-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--kc);box-shadow:0 0 0 3px color-mix(in srgb,var(--kc) 20%,transparent)}
+.wx-cc.t-bad .wx-cc-dot{animation:ccPulse 2s ease-in-out infinite}
+.wx-cc-t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wx-cc-pill{flex:0 0 auto;margin-left:auto;padding:3px 9px;border-radius:999px;font-size:calc(12px*var(--fs,1));font-weight:700;white-space:nowrap;
+  color:color-mix(in srgb,var(--kc) 78%,var(--ink));background:color-mix(in srgb,var(--kc) 14%,transparent)}
+.wx-cc-bar{grid-column:1/-1;display:flex;gap:3px;height:8px;margin-top:-2px;border-radius:999px;overflow:hidden;background:var(--fill)}
+.wx-cc-bar i{display:block;min-width:4px;border-radius:999px;transform-origin:left center}
+.wx-cc .b1{background:var(--kc)}.wx-cc .b2{background:color-mix(in srgb,var(--kc) 48%,var(--sheet))}.wx-cc .b3{background:color-mix(in srgb,var(--kc) 22%,var(--sheet))}
+.wx-cc.t-good .b1,.wx-cc.t-good .b2{background:color-mix(in srgb,var(--kc) 55%,var(--sheet))}
+.wx-cc-lg{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:-4px;font-size:calc(12.5px*var(--fs,1));color:var(--ink-2)}
+.wx-cc-lg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.wx-cc-lg i{width:8px;height:8px;border-radius:3px;display:inline-block}
+.wx-cc-lg b{color:var(--ink);font-weight:650}
+@keyframes ccPulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--kc) 8%,transparent)}}
+@media (prefers-reduced-motion:no-preference){.view.enter .wx-cc{animation:wxIn .55s var(--ease-out) both;animation-delay:60ms}.view.enter .wx-cc-bar i{animation:wxGrow .8s var(--ease-out) both .25s}}
+@media (prefers-reduced-motion:reduce){.wx-cc.t-bad .wx-cc-dot{animation:none}}
 /* balance history timeline */
 .wx-tl{list-style:none;margin:0;padding:2px 10px 10px}
 .wx-snap{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:12px 4px 12px 6px;border-radius:16px;cursor:pointer;transition:background .2s}
@@ -3766,6 +3797,36 @@ function allocCardHtml(X) {
     <div class="wx-bar" role="img" aria-label="${esc(list.map(([k, x]) => wkOf(k)[0] + ' ' + wxPct(x, sum) + '%').join(', '))}">${list.map(([k, x], i) => `<i style="--kc:${wkOf(k)[2]};flex:${x};--i:${i}"></i>`).join('')}</div>
     <div class="wx-legend">${list.map(([k, x]) => `<span><i style="--kc:${wkOf(k)[2]}"></i>${esc(wkOf(k)[0])}<b>${esc(wxPctTxt(x, sum))}</b></span>`).join('')}</div></section>`;
 }
+// Wealth: the credit cards shortcut (Dec 2026). One small tappable card under the Net worth headline that opens Card bills.
+// wxCardSum works out what it says; it follows the Card bills header: Total owed, the bill to pay next, billed / next / later.
+function wxCardSum(Ls) {
+  const sum = k => Ls.reduce((a, L) => a + (k(L) || 0), 0);
+  const owed = sum(L => L.owed), dueNow = sum(L => L.dueNow), nextAmt = sum(L => L.nextSt ? L.nextSt.left : 0), laterAmt = sum(L => L.laterAmt);
+  const up = Ls.flatMap(L => L.unpaid.map(s => ({L, s}))).sort((a, b) => a.s.due < b.s.due ? -1 : a.s.due > b.s.due ? 1 : 0);
+  const nx = up[0] || null, st = nx ? stStatus(nx.s) : null;
+  const tone = !nx ? 'good' : st.c === 'bad' ? 'bad' : st.c === 'warn' ? 'warn' : 'calm';
+  const who = L => String(L.card.name).replace(/\s*··\d{4}$/, '').trim();
+  const nextSd = Ls.map(L => L.nextSt && L.nextSt.left > 0.5 ? L.nextSt.sd : '').filter(Boolean).sort()[0] || '';
+  const line = nx ? `Pay ${rs(nx.s.left)} to ${who(nx.L)} by ${fmtDM(nx.s.due)}`
+    : owed > 0.5 ? `Nothing to pay now${nextSd ? ' · next statement ' + fmtDM(nextSd) : ''}` : 'All clear';
+  return {n: Ls.length, owed, dueNow, nextAmt, laterAmt, tone, line, pill: nx ? st.t : owed > 0.5 ? 'Nothing due' : 'All clear', more: up.length > 1 ? up.length - 1 : 0};
+}
+function wxCardHtml(Ls) {
+  if (!Ls || !Ls.length) return '';
+  const S = wxCardSum(Ls), seg = (v, cl, t) => v > 0.5 ? `<i class="${cl}" style="flex:${v}" title="${t} ${rs(v)}"></i>` : '';
+  const show = Ls.slice(0, 4), extra = Ls.length - show.length;
+  const parts = [['b1', 'Billed', S.dueNow], ['b2', 'Next statement', S.nextAmt], ['b3', 'Later', S.laterAmt]].filter(([, , v]) => v > 0.5);
+  const label = `Credit cards, ${rs(S.owed)} owed on ${S.n} card${S.n === 1 ? '' : 's'}. ${S.line}. Opens Card bills.`;
+  return `<a class="wx-cc t-${S.tone}" href="#cards" aria-label="${esc(label)}">
+    <span class="wx-ic" aria-hidden="true"><svg class="ic"><use href="#c-card"/></svg></span>
+    <span class="wx-m"><span class="wx-cc-l">Credit cards</span><b class="num">${rs(S.owed)}</b></span>
+    <span class="wx-cc-bd" aria-hidden="true">${show.map(L => ovBadge(L.card.name)).join('')}${extra > 0 ? `<span class="ovx-badge m2 wx-cc-more">+${extra}</span>` : ''}</span>
+    <i class="wx-chev" aria-hidden="true"><svg class="ic"><use href="#i-right"/></svg></i>
+    <span class="wx-cc-pay"><i class="wx-cc-dot" aria-hidden="true"></i><span class="wx-cc-t">${esc(S.line)}</span>${S.tone !== 'good' && S.pill !== S.line ? `<span class="wx-cc-pill">${esc(S.pill)}${S.more ? ` · +${S.more} more` : ''}</span>` : ''}</span>
+    ${S.owed > 0.5 ? `<span class="wx-cc-bar" aria-hidden="true">${seg(S.dueNow, 'b1', 'Billed')}${seg(S.nextAmt, 'b2', 'Next statement')}${seg(S.laterAmt, 'b3', 'Later')}</span>
+    <span class="wx-cc-lg" aria-hidden="true">${parts.map(([cl, t, v]) => `<span><i class="${cl}"></i>${t} <b class="num">${rs(v)}</b></span>`).join('')}</span>` : ''}
+  </a>`;
+}
 function renderWealth(X) {
   const W0 = wealthCalc(X), {accts, nw, liquid, debts, hasAny, cardLs, cardOwed, bl, series, cover} = W0;
   const view = readPref().wealthView === 'fd' ? 'fd' : 'nw';
@@ -3783,7 +3844,8 @@ function renderWealth(X) {
       <div class="wx-chip"${whyAttr('w-gross')}><span>Gross assets</span><b>${rs(gross)}</b><small>Before liabilities</small></div>
     </div></section>`;
   const tabs = `<div class="seg wx-seg" role="group" aria-label="Wealth view"><button type="button" class="segb" data-act="w-view" data-v="nw" aria-pressed="${view === 'nw'}">Net worth</button><button type="button" class="segb" data-act="w-view" data-v="fd" aria-pressed="${view === 'fd'}">FD growth</button></div>`;
-  if (view === 'fd') { paint($('#v-wealth'), `<div class="wx">${hero}${tabs}${fdHtml(X)}</div>`); return; }
+  const ccHtml = wxCardHtml(cardLs);
+  if (view === 'fd') { paint($('#v-wealth'), `<div class="wx">${hero}${ccHtml}${tabs}${fdHtml(X)}</div>`); return; }
   const v = a => X.latest[a.id] ? X.latest[a.id].v : 0;
   const groupsDef = wealthGroups(X);
   // tiles
@@ -3828,7 +3890,7 @@ function renderWealth(X) {
     return `<li class="wx-snap"${whyAttr('w-snap:' + s.date)}><span class="wx-dot" aria-hidden="true"></span><span class="wx-m"><b>${fmtDay(dt)} ${dt.getFullYear()}</b><small>${Object.keys(s.values || {}).filter(id => !isTimeKey(id)).length} accounts</small></span>
       <span class="wx-v"><b class="num">${p ? rs(p.nw) : ''}</b>${d != null ? `<em class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${rs(Math.abs(d))}</em>` : ''}</span>
       <button class="wx-del" type="button" data-act="del-snap" data-date="${esc(s.date)}" aria-label="Delete the ${esc(fmtDay(dt))} snapshot"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></li>`; }).join('');
-  paint($('#v-wealth'), `<div class="wx">${hero}${tabs}
+  paint($('#v-wealth'), `<div class="wx">${hero}${ccHtml}${tabs}
     <div class="wx-cols">${sections}</div>
     <section class="wx-card wx-trend"><div class="wx-h in"><h2>Net worth on the days you recorded balances</h2><span>Today's headline also takes off this month's budget still to spend.</span></div>${chart}</section>
     ${record}
